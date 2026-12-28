@@ -173,6 +173,7 @@ npm install -g github:vince6799/quotaguard
 ```
 
 - 安装时会把参数记录到 `~/.config/quotaguard/install.json`（targets/mode/scope/projectDir/binDir/withRules/mergeSettings），`qg update` 据此自动重新安装。
+- npm 全局安装带 `postinstall`：`npm install -g github:vince6799/quotaguard` 会自动执行 `scripts/install.sh`（已有安装记录时沿用其参数），效果与直接运行 `install.sh` 一致；设置 `QG_SKIP_POSTINSTALL=1` 可跳过。项目内 `npm install` 或作为依赖安装不会触发。
 - 适配器按 `--symlink` 安装时随仓库更新自动生效；`--copy` 模式由 `qg update`/重跑安装命令重新复制。
 - 状态栏包装脚本重复安装只更新，不会重复追加 QG 行；卸载 `./scripts/install.sh --uninstall` 会清理安装记录。
 

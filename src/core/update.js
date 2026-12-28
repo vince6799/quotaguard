@@ -3,6 +3,7 @@
  *
  * - git 安装：git pull --ff-only 更新仓库代码
  * - npm 全局安装：npm install -g github:vince6799/quotaguard 重新安装
+ *   （包的 postinstall 也会执行 scripts/install.sh 安装适配器）
  * - 读取上次安装记录 ~/.config/quotaguard/install.json，自动用相同参数重新安装
  *   （更新 copy 模式的适配器文件 / symlink / 状态栏包装脚本等）
  * - 无安装记录时仅更新代码并提示重新运行安装命令
