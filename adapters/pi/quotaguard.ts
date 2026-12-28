@@ -1,0 +1,233 @@
+/**
+ * Pi extension: quotaguard quota status bar (footer).
+ *
+ * Source of truth: quotaguard repo `adapters/pi/quotaguard.ts`
+ * Install (global): `./scripts/install.sh --target pi` (or copy to ~/.pi/agent/extensions/quotaguard.ts)
+ * Reload in pi: `/reload`
+ *
+ * Shows: `QG 5h 24% (494/2000) · wk 91% [soft]`
+ * Refreshes on session_start, turn_end, agent_settled, tool_execution_end (8s throttle)
+ * and every 60s; `/qg` forces a refresh and prints the detailed breakdown.
+ * Thin adapter: delegates query + threshold decision to the `qg` core CLI
+ * (`qg check --format json`); read-only, consumes no model tokens.
+ */
+
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+const STATUS_KEY = "qg";
+const REFRESH_INTERVAL_MS = 60_000;
+const MIN_SPACING_MS = 8_000;
+const EXEC_TIMEOUT_MS = 15_000;
+const QG_ARGS = ["check", "--format", "json"];
+
+interface Period {
+	label: string;
+	used?: number;
+	total?: number;
+	percent: number;
+	resetAt?: string;
+}
+
+interface Snapshot {
+	provider: string;
+	tier?: string;
+	periods: { fiveHour: Period | null; weekly: Period | null; monthly: Period | null };
+	fetchedAt?: number;
+}
+
+interface Policy {
+	level: "ok" | "soft" | "hard";
+	reasons: string[];
+	thresholds: {
+		soft: number;
+		hard: number;
+		weeklySoft: number;
+		weeklyHard: number;
+		buffer: number;
+	};
+	guardrail: { applied: boolean; buffer: number; projected5h: number | null };
+}
+
+interface QgResult {
+	snapshot: Snapshot;
+	policy: Policy;
+}
+
+function formatLine(r: QgResult): string {
+	const p5 = r.snapshot.periods?.fiveHour ?? null;
+	const wk = r.snapshot.periods?.weekly ?? null;
+	const pct = (p: Period | null) => (p ? `${Math.floor(p.percent)}%` : "?");
+	const used = p5 && p5.used !== undefined ? ` (${Math.round(p5.used)}/${p5.total ?? "?"})` : "";
+	const tag = r.policy.level === "ok" ? "" : ` [${r.policy.level}]`;
+	return `QG 5h ${pct(p5)}${used} · wk ${pct(wk)}${tag}`;
+}
+
+function formatDetails(r: QgResult): string[] {
+	const p = r.snapshot.periods ?? {};
+	const pct = (x: Period | null | undefined) => (x ? `${x.percent.toFixed(2)}%` : "n/a");
+	const amt = (x: Period | null | undefined) =>
+		x ? `${x.used ?? "?"}/${x.total ?? "?"}${x.resetAt ? `, reset ${x.resetAt}` : ""}` : "n/a";
+	return [
+		`${r.snapshot.provider} ${r.snapshot.tier ?? "?"} — level ${r.policy.level}${
+			r.policy.reasons.length ? ` (${r.policy.reasons.join(", ")})` : ""
+		}`,
+		`5h: ${pct(p.fiveHour)} ${amt(p.fiveHour)}`,
+		`weekly: ${pct(p.weekly)} ${amt(p.weekly)}`,
+		`monthly: ${pct(p.monthly)} ${amt(p.monthly)}`,
+		`thresholds: 5h soft ${r.policy.thresholds.soft}% / hard ${r.policy.thresholds.hard}%; weekly soft ${r.policy.thresholds.weeklySoft}% / hard ${r.policy.thresholds.weeklyHard}%`,
+		`guardrail: buffer ${r.policy.thresholds.buffer}%${
+			r.policy.guardrail?.projected5h !== null && r.policy.guardrail?.projected5h !== undefined
+				? ` (5h ${Number(r.policy.guardrail.projected5h).toFixed(2)}%${r.policy.guardrail.applied ? " => soft" : ""})`
+				: ""
+		}`,
+	];
+}
+
+export default function (pi: ExtensionAPI) {
+	let latest: QgResult | null = null;
+	let lastError: string | null = null;
+	let lastAttempt = 0;
+	let inFlight = false;
+	let capturedCtx: ExtensionContext | null = null;
+	let lastRendered: string | null = null;
+	let timer: ReturnType<typeof setInterval> | null = null;
+	let resolved: { cmd: string; preArgs: string[] } | null = null;
+
+	async function resolveQgCommand(): Promise<{ cmd: string; preArgs: string[] }> {
+		if (resolved) return resolved;
+		const fs = await import("node:fs");
+		const candidates: Array<{ cmd: string; preArgs: string[] }> = [];
+		// 1) explicit binary override
+		if (process.env.QG_BIN) candidates.push({ cmd: process.env.QG_BIN, preArgs: [] });
+		// 2) qg on PATH
+		try {
+			const which = await pi.exec("which", ["qg"], { timeout: 5000 });
+			const first = (which.stdout ?? "").split("\n")[0]?.trim();
+			if (which.code === 0 && first && fs.existsSync(first)) candidates.push({ cmd: first, preArgs: [] });
+		} catch {
+			/* ignore */
+		}
+		// 3) repo-relative script (works in --symlink / project installs)
+		try {
+			const localBin = new URL("../../bin/qg.js", import.meta.url).pathname;
+			if (fs.existsSync(localBin)) candidates.push({ cmd: "node", preArgs: [decodeURIComponent(localBin)] });
+		} catch {
+			/* ignore */
+		}
+		// 4) common install locations
+		for (const c of [
+			`${process.env.HOME ?? ""}/.local/bin/qg`,
+			"/usr/local/bin/qg",
+			"/opt/homebrew/bin/qg",
+		]) {
+			if (c && fs.existsSync(c)) candidates.push({ cmd: c, preArgs: [] });
+		}
+		resolved = candidates[0] ?? { cmd: "qg", preArgs: [] };
+		return resolved;
+	}
+
+	function render(ctx: ExtensionContext): void {
+		if (!ctx.hasUI) return;
+		let text: string;
+		if (latest) {
+			const raw = formatLine(latest);
+			const color = latest.policy.level === "hard" ? "error" : latest.policy.level === "soft" ? "warning" : "accent";
+			text = ctx.ui.theme.fg(color as any, raw);
+		} else {
+			text = ctx.ui.theme.fg("dim", lastError ? "QG ? (query failed)" : "QG …");
+		}
+		if (text !== lastRendered) {
+			lastRendered = text;
+			ctx.ui.setStatus(STATUS_KEY, text);
+		}
+	}
+
+	async function refresh(ctx: ExtensionContext, force: boolean): Promise<QgResult | null> {
+		capturedCtx = ctx;
+		if (inFlight) return latest;
+		const now = Date.now();
+		if (!force && now - lastAttempt < MIN_SPACING_MS) return latest;
+		inFlight = true;
+		lastAttempt = now;
+		try {
+			const { cmd, preArgs } = await resolveQgCommand();
+			const res = await pi.exec(cmd, [...preArgs, ...QG_ARGS], {
+				timeout: EXEC_TIMEOUT_MS,
+				env: { ...process.env, QG_CALLER_NAME: "pi" },
+			});
+			if (res.code === 1 || res.code === undefined) {
+				lastError = (res.stderr || `qg exit ${res.code}`).slice(0, 200);
+			} else {
+				try {
+					const parsed = JSON.parse(res.stdout) as QgResult;
+					if (parsed?.snapshot && parsed?.policy) {
+						latest = parsed;
+						lastError = null;
+					} else {
+						lastError = "unexpected qg output";
+					}
+				} catch {
+					lastError = "unexpected qg output";
+				}
+			}
+		} catch (e: any) {
+			lastError = String(e?.message ?? e).slice(0, 200);
+		} finally {
+			inFlight = false;
+		}
+		render(ctx);
+		return latest;
+	}
+
+	pi.on("session_start", async (_event, ctx) => {
+		capturedCtx = ctx;
+		render(ctx);
+		void refresh(ctx, true);
+		if (timer === null) {
+			timer = setInterval(() => {
+				if (capturedCtx) void refresh(capturedCtx, false);
+			}, REFRESH_INTERVAL_MS);
+			(timer as any)?.unref?.();
+		}
+	});
+
+	pi.on("turn_end", async (_event, ctx) => {
+		void refresh(ctx, false);
+	});
+
+	pi.on("agent_settled", async (_event, ctx) => {
+		void refresh(ctx, true);
+	});
+
+	pi.on("tool_execution_end", async (_event, ctx) => {
+		void refresh(ctx, false);
+	});
+
+	pi.on("session_shutdown", async (_event, ctx) => {
+		if (timer !== null) {
+			clearInterval(timer);
+			timer = null;
+		}
+		try {
+			ctx.ui.setStatus(STATUS_KEY, undefined);
+		} catch {
+			/* ignore */
+		}
+		lastRendered = null;
+	});
+
+	pi.registerCommand("qg", {
+		description: "Force-refresh quotaguard quota status and show details",
+		handler: async (_args, ctx) => {
+			const r = await refresh(ctx, true);
+			if (!r) {
+				ctx.ui.notify(`QG query failed: ${lastError ?? "unknown"}`, "error");
+				return;
+			}
+			ctx.ui.notify(
+				formatDetails(r).join("\n"),
+				r.policy.level === "hard" ? "error" : r.policy.level === "soft" ? "warning" : "info",
+			);
+		},
+	});
+}
