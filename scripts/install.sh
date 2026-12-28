@@ -202,6 +202,7 @@ if [ "$ACTION" = "uninstall" ]; then
             pi) remove_file "$PI_DIR/quotaguard.ts" ;;
             claude)
                 remove_file "$CLAUDE_DIR/statusline.sh"
+                remove_file "$CLAUDE_DIR/quotaguard-statusline.sh"
                 remove_file "$CLAUDE_DIR/hooks/qg-gate.cjs"
                 ;;
             codex) remove_file "$CODEX_DIR/qg-check.sh" ;;
@@ -255,21 +256,52 @@ const p = process.env.CLAUDE_SETTINGS;
 const dir = process.env.CLAUDE_DIR;
 let doc = {};
 try { if (fs.existsSync(p)) doc = JSON.parse(fs.readFileSync(p, "utf8")); } catch { doc = {}; }
-doc.statusLine = { type: "command", command: `${dir}/statusline.sh` };
+const ourStatus = dir + "/statusline.sh";
+const wrapper = dir + "/quotaguard-statusline.sh";
+const prev = doc.statusLine && doc.statusLine.command ? String(doc.statusLine.command) : "";
+const q = String.fromCharCode(39);
+const shq = (s) => q + s.split(q).join(q + "\\\\" + q + q) + q;
+if (prev === wrapper) {
+  // already wrapped: keep as-is (idempotent)
+} else if (prev && prev !== ourStatus) {
+  // preserve existing statusline output, append QG as a new line
+  const content = [
+    "#!/usr/bin/env bash",
+    "# quotaguard wrapper: keep existing statusline output and append QG line",
+    "set -uo pipefail",
+    "orig=\"$(bash -c " + shq(prev) + " 2>/dev/null || true)\"",
+    "qg=\"$(bash " + shq(ourStatus) + " 2>/dev/null || true)\"",
+    "printf \"%s\" \"$orig\"",
+    "if [ -n \"$qg\" ]; then",
+    "  [ -n \"$orig\" ] && printf \"\\n\"",
+    "  printf \"%s\" \"$qg\"",
+    "fi",
+    "exit 0",
+    "",
+  ].join("\n");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(wrapper, content, { mode: 0o755 });
+  doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: wrapper };
+} else {
+  doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: ourStatus };
+}
 doc.hooks = doc.hooks || {};
 doc.hooks.UserPromptSubmit = doc.hooks.UserPromptSubmit || [];
-const cmd = `${dir}/hooks/qg-gate.cjs`;
+const cmd = dir + "/hooks/qg-gate.cjs";
 const exists = JSON.stringify(doc.hooks.UserPromptSubmit).includes(cmd);
 if (!exists) doc.hooks.UserPromptSubmit.push({ hooks: [{ type: "command", command: cmd }] });
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(p, JSON.stringify(doc, null, 2) + "\n");
 ' || true
-        echo "merged Claude settings: $CLAUDE_SETTINGS"
+        echo "merged Claude settings: ${CLAUDE_SETTINGS}（已保留原有 statusLine 并在其后追加 QG 状态行）"
     else
         cat <<EOF
 
 Claude Code 配置片段（粘到 ${CLAUDE_SETTINGS}，或加 --merge-settings 自动合并）:
-  "statusLine": { "type": "command", "command": "$CLAUDE_DIR/statusline.sh" },
+  如无 statusLine：
+    "statusLine": { "type": "command", "command": "$CLAUDE_DIR/statusline.sh" },
+  如已有 statusLine：加 --merge-settings 会自动生成 $CLAUDE_DIR/quotaguard-statusline.sh 包装脚本，
+  保留原有状态栏输出并在新行追加 QG 状态（不会覆盖原有信息）。
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command", "command": "$CLAUDE_DIR/hooks/qg-gate.cjs" } ] }

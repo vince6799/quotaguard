@@ -195,3 +195,10 @@ quotaguard/
   再执行安装；支持 `QG_REF` / `QG_REPO_URL` / `QG_TARBALL_URL` / `QG_HOME` 覆盖（支持镜像与离线包）。
 - 其他安装方式：`git clone` 后执行 `./scripts/install.sh`；`npm install -g github:vince6799/quotaguard`（已验证 `npm pack` 产物可全局安装并运行 `qg`）；`npx -y github:vince6799/quotaguard check`。
 - 测试新增 bootstrap clone 与 tarball 回退路径用例，`npm test` 59/59 通过；真实 `git clone https://github.com/vince6799/quotaguard.git` 验证可运行 `qg --version`。
+
+### 补充变更（不覆盖原有状态栏，仅追加）
+
+- Claude Code `--merge-settings`：检测到已有 `statusLine` 时不再覆盖，改为生成 `quotaguard-statusline.sh` 包装脚本，
+  保留原有命令输出并将 `QG ...` 作为新行追加（无限制时不追加）；已由 quotaguard 包装时幂等；原有命令不修改；卸载时一并清理 wrapper。
+- Pi 扩展使用独立状态键 `qg`，不改动其他扩展状态栏；Codex 仅追加带标记规则片段。
+- 测试新增「已有 statusLine 保留并追加」及幂等用例，`npm test` 60/60 通过。

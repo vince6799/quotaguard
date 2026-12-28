@@ -75,6 +75,38 @@ test("install.sh: --symlink 模式生成指向源码的软链", () => {
   assert.equal(fs.realpathSync(statusline), fs.realpathSync(path.join(ROOT, "adapters/claude/statusline.sh")));
 });
 
+test("install.sh: --merge-settings 保留原有 statusLine 并以新行追加 QG", () => {
+  const sb = sandboxEnv();
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "qg-proj-status-"));
+  fs.mkdirSync(path.join(project, ".claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(project, ".claude/settings.json"),
+    JSON.stringify({ theme: "dark", statusLine: { type: "command", command: "echo ORIGINAL-STATUS" } }, null, 2),
+  );
+  const r = run(["--target", "claude", "--project", "--merge-settings"], sb.env, project);
+  assert.equal(r.status, 0, r.stderr);
+
+  const settings = JSON.parse(fs.readFileSync(path.join(project, ".claude/settings.json"), "utf8"));
+  assert.match(settings.statusLine.command, /quotaguard-statusline\.sh$/);
+  assert.equal(settings.theme, "dark");
+  const wrapper = path.join(project, ".claude/quotaguard-statusline.sh");
+  assert.ok(fs.existsSync(wrapper));
+
+  // 包装脚本：输出原有内容 + 追加 QG 行
+  const fakeQg = path.join(project, "fake-qg.sh");
+  fs.writeFileSync(fakeQg, "#!/usr/bin/env bash\necho 'QG 5h 10% · wk 20%'\n", { mode: 0o755 });
+  const out = spawnSync(wrapper, [], { encoding: "utf8", env: { ...process.env, QG_BIN: fakeQg } });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, "ORIGINAL-STATUS\nQG 5h 10% · wk 20%");
+
+  // 幂等：重复合并不会嵌套包装脚本
+  const r2 = run(["--target", "claude", "--project", "--merge-settings"], sb.env, project);
+  assert.equal(r2.status, 0, r2.stderr);
+  const settings2 = JSON.parse(fs.readFileSync(path.join(project, ".claude/settings.json"), "utf8"));
+  assert.equal(settings2.statusLine.command, settings.statusLine.command);
+  assert.notEqual(sb, null);
+});
+
 test("install.sh: --project 安装到当前目录 + --merge-settings 幂等", () => {
   const sb = sandboxEnv();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "qg-proj-"));
