@@ -36,8 +36,8 @@ function gitInfo(cwd) {
     }
   };
   return {
-    log: run(["log", "--oneline", "-1"]) || "（无提交）",
-    status: run(["status", "-sb"]) || "（非 git 仓库）",
+    log: run(["log", "--oneline", "-1"]) || "(no commits)",
+    status: run(["status", "-sb"]) || "(not a git repository)",
   };
 }
 
@@ -46,22 +46,22 @@ function gitInfo(cwd) {
  * @param {{snapshot: any, policy: any, cwd?: string, done?: string, next?: string, inProgress?: string, notes?: string, now?: Date}} args
  */
 export function buildRecord(args) {
-  const { snapshot, policy, cwd = process.cwd(), done = "（待填写）", next = "（待填写）", inProgress = "无", notes = "无", now = new Date() } = args;
+  const { snapshot, policy, cwd = process.cwd(), done = "(to be filled)", next = "(to be filled)", inProgress = "none", notes = "none", now = new Date() } = args;
   const p = snapshot?.periods ?? {};
   const fmt = (x) => (x ? `${x.percent?.toFixed?.(2) ?? x.percent}% / ${x.used ?? "?"} / ${x.total ?? "?"}${x.resetAt ? ` / reset ${x.resetAt}` : ""}` : "n/a");
   const git = gitInfo(cwd);
   const lines = [
-    `## ${beijingTime(now)}（${policy?.level ?? "unknown"}）`,
+    `## ${beijingTime(now)} (${policy?.level ?? "unknown"})`,
     "",
-    `- **配额快照**：${snapshot?.provider ?? "unknown"} ${snapshot?.tier ?? "?"}，level=${policy?.level ?? "unknown"}${policy?.reasons?.length ? ` (${policy.reasons.join(", ")})` : ""}`,
+    `- **Quota snapshot**: ${snapshot?.provider ?? "unknown"} ${snapshot?.tier ?? "?"}, level=${policy?.level ?? "unknown"}${policy?.reasons?.length ? ` (${policy.reasons.join(", ")})` : ""}`,
     `  - 5h: ${fmt(p.fiveHour)}`,
     `  - weekly: ${fmt(p.weekly)} / monthly: ${fmt(p.monthly)}`,
-    `- **本轮完成**：${done}`,
-    `- **git 状态**：\`${git.log}\`；\`${git.status}\``,
-    `- **下一个微任务**：${next}`,
-    `- **进行中**：${inProgress}`,
-    `- **临时决定/偏差/未决问题**：${notes}`,
-    `- **环境备注**：Provider 是否可用、配额是否未知、push 是否成功等请在此补充`,
+    `- **Completed this round**: ${done}`,
+    `- **Git status**: \`${git.log}\`; \`${git.status}\``,
+    `- **Next micro-task**: ${next}`,
+    `- **In progress**: ${inProgress}`,
+    `- **Ad-hoc decisions/deviations/open questions**: ${notes}`,
+    `- **Environment notes**: provider availability, unknown quota, push status, etc.`,
     "",
   ];
   return lines.join("\n");
@@ -103,7 +103,7 @@ export function writeHandover(args) {
     const tplPath = path.join(TEMPLATES_DIR, "HANDOVER.md");
     const header = fs.existsSync(tplPath)
       ? fs.readFileSync(tplPath, "utf8").trimEnd()
-      : "# 交接文档（HANDOVER.md）\n\n> 新记录写在上方，保留最近 3 次。当前记录：";
+      : "# Handover (HANDOVER.md)\n\n> New entries go on top; the latest 3 are kept. Current record:";
     next = `${header}\n\n${record}\n`;
   }
   if (stdout) return next;

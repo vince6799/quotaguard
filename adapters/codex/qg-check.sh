@@ -49,8 +49,8 @@ esac
 if [ $QUIET -eq 0 ]; then
     printf '%s (level=%s)\n' "$line" "$level"
     case "$level" in
-        soft) echo "ACTION: 收尾当前微任务到干净可提交状态，不再开新微任务，刷新 HANDOVER.md" ;;
-        hard) echo "ACTION: 立即停止，写 HANDOVER.md → commit+push → 结束本轮回复" ;;
+        soft) echo "ACTION: finish the current micro-task to a clean committable state; do not start a new micro-task; refresh HANDOVER.md" ;;
+        hard) echo "ACTION: stop immediately; write HANDOVER.md -> commit+push -> end this reply" ;;
     esac
 fi
 exit $rc

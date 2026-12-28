@@ -1,128 +1,128 @@
 # quotaguard
 
-AI 订阅配额守卫（Quota Guard）：统一查看 Agent Plan 等订阅的多窗口配额（如 5h / weekly / monthly），
-在达到 soft / hard 阈值时向 Claude Code、Codex、Pi 等 Agent 注入停工交接约束。
+AI subscription quota guard: one place to monitor multi-window quota (5h / weekly / monthly) for Agent Plan and other subscriptions, and inject stop/handover constraints into Claude Code, Codex, Pi, etc. when soft / hard thresholds are reached.
 
-- 仓库：<https://github.com/vince6799/quotaguard>
-- 默认 CLI：`qg`（零运行时依赖，Node.js >= 20）
-- 当前 Provider：`volcengine-agent-plan`（别名 `volcengine`，只读封装 `arkcli usage plan --product agent-plan --format json`）
-- 状态栏示例：`QG 5h 24% (494/2000) · wk 91% [soft]`
+- Repository: <https://github.com/vince6799/quotaguard>
+- Default CLI: `qg` (zero runtime dependencies, Node.js >= 20)
+- Current provider: `volcengine-agent-plan` (alias `volcengine`, read-only wrapper around `arkcli usage plan --product agent-plan --format json`)
+- Status bar example: `QG 5h 24% (494/2000) · wk 91% [soft]`
 
-详细设计与分阶段计划见 `docs/PLAN.md`。
+**English** | [简体中文](./README.zh-CN.md) · Online docs: [English](https://vince6799.github.io/quotaguard/) | [简体中文](https://vince6799.github.io/quotaguard/zh-CN/)
 
-## 快速开始
+See `docs/PLAN.md` for the detailed design and phased plan.
 
-### 方式一：从 GitHub 直接安装（curl bootstrap，无需先 clone）
+## Quick start
+
+### Option 1: install directly from GitHub (curl bootstrap, no clone needed)
 
 ```bash
-# 自动把仓库拉取到 ~/.local/share/quotaguard，安装 qg CLI + Agent 适配器
+# Pulls the repo into ~/.local/share/quotaguard and installs the qg CLI + agent adapters
 curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
 
-# 带参数（指定目标 Agent / 软链接 / 项目级 / 自动合并 Claude 设置）
+# With options (target agents / symlink / project scope / auto-merge Claude settings)
 curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh \
   | bash -s -- --target pi,claude --symlink --merge-settings
 ```
 
-bootstrap 规则（`scripts/install.sh` 开头）：
+Bootstrap rules (start of `scripts/install.sh`):
 
-- 仓库目录：`QG_HOME`（默认 `~/.local/share/quotaguard`）
-- 有 git 且未设置 `QG_PREFER_TARBALL=1`：`git clone --depth 1 --branch $QG_REF`；已存在 git 仓库时 `fetch` + `checkout FETCH_HEAD`
-- 否则下载 `${QG_TARBALL_URL}`（默认 `https://github.com/vince6799/quotaguard/archive/refs/heads/${QG_REF}.tar.gz`）
-- 可用 env：`QG_HOME`、`QG_REF`（默认 `main`）、`QG_REPO_URL`（默认 `https://github.com/vince6799/quotaguard.git`）、
-  `QG_TARBALL_URL`、`QG_PREFER_TARBALL=1`
+- Repo directory: `QG_HOME` (default `~/.local/share/quotaguard`)
+- If git is available and `QG_PREFER_TARBALL=1` is not set: `git clone --depth 1 --branch $QG_REF`; if a git repo already exists, `fetch` + `checkout FETCH_HEAD`
+- Otherwise download `${QG_TARBALL_URL}` (default `https://github.com/vince6799/quotaguard/archive/refs/heads/${QG_REF}.tar.gz`)
+- Environment overrides: `QG_HOME`, `QG_REF` (default `main`), `QG_REPO_URL` (default `https://github.com/vince6799/quotaguard.git`), `QG_TARBALL_URL`, `QG_PREFER_TARBALL=1`
 
-### 方式二：git clone / 本地使用
+### Option 2: git clone / local install
 
 ```bash
 git clone https://github.com/vince6799/quotaguard.git
 cd quotaguard
-./scripts/install.sh            # 安装 CLI + 适配器（自动探测 Agent；默认 copy、global）
-npm test                        # 单元测试（无需联网 / arkcli）
+./scripts/install.sh            # install CLI + adapters (auto-detects agents; default copy, global)
+npm test                        # unit tests (no network / arkcli needed)
 ```
 
-`install.sh` 选项（`--help` 可查看）：
+`install.sh` options (run `--help`):
 
-| 选项 | 说明 |
+| Option | Description |
 | :--- | :--- |
-| `--target <list>` | 目标 Agent，逗号分隔或重复指定：`pi`、`claude`、`codex`；不传时自动探测（`~/.pi/agent`/`pi`、`~/.claude`/`claude`、`~/.codex`/`codex`），都未探测到时默认 `pi,claude,codex` |
-| `--copy` | 适配器复制模式（默认） |
-| `--symlink` | 适配器软链接到仓库文件（仓库更新后自动生效） |
-| `--global` | 全局作用域（默认）：写入 `~/.pi/agent/extensions/`、`~/.claude/`、`~/.codex/` |
-| `--project` | 项目级作用域：写入当前目录 `.pi/extensions/`、`.claude/`、`.codex/`（CLI 仍安装到 `--bin-dir`） |
-| `--with-rules` | 额外执行 `qg init-rules --dir $PWD`（写 `docs/AGENT_RULES.md`、`docs/HANDOVER.md`，已存在则跳过）；若目标含 claude/codex 且 `CLAUDE.md`/`AGENTS.md` 存在，则追加带 `<!-- quotaguard-rules -->` 标记的规则片段 |
-| `--merge-settings` | 仅对 claude 目标：备份 `settings.json` 为 `settings.json.bak` 并自动合并 `statusLine` 与 `UserPromptSubmit` hook（不传时只打印配置片段，不修改 settings.json） |
-| `--bin-dir <dir>` | qg CLI 软链接目录，默认 `${QG_BIN_DIR:-$HOME/.local/bin}` |
-| `--uninstall` | 卸载适配器、恢复 Claude 设置、清理安装记录（详见[卸载与完全删除](#卸载与完全删除)） |
-| `--update` | 若当前仓库是 git 仓库则 `git pull --ff-only`，然后用本次参数去掉 `--update` 重新执行安装 |
+| `--target <list>` | Target agents, comma-separated or repeated: `pi`, `claude`, `codex`; auto-detects (`~/.pi/agent`/`pi`, `~/.claude`/`claude`, `~/.codex`/`codex`) when omitted, defaults to `pi,claude,codex` if none detected |
+| `--copy` | Copy adapters (default) |
+| `--symlink` | Symlink adapters to repo files (updates automatically with the repo) |
+| `--global` | Global scope (default): writes to `~/.pi/agent/extensions/`, `~/.claude/`, `~/.codex/` |
+| `--project` | Project scope: writes to `./.pi/extensions/`, `./.claude/`, `./.codex/` (CLI still installed to `--bin-dir`) |
+| `--with-rules` | Also runs `qg init-rules --dir $PWD` (writes `docs/AGENT_RULES.md`, `docs/HANDOVER.md`; existing files skipped); if targets include claude/codex and `CLAUDE.md`/`AGENTS.md` exist, appends the rule snippet marked `<!-- quotaguard-rules -->` |
+| `--merge-settings` | claude target only: backs up `settings.json` to `settings.json.bak` and auto-merges `statusLine` and the `UserPromptSubmit` hook (without it, only prints the config snippet and does not modify settings.json) |
+| `--bin-dir <dir>` | qg CLI symlink directory, default `${QG_BIN_DIR:-$HOME/.local/bin}` |
+| `--uninstall` | Uninstall adapters, restore Claude settings, remove install record (see [Uninstall and complete removal](#uninstall-and-complete-removal)) |
+| `--update` | If the repo is a git repo, `git pull --ff-only`, then re-run install with the same args minus `--update` |
 
-安装行为：
+Install behavior:
 
-- 始终创建 CLI 软链接：`$BIN_DIR/qg -> <仓库>/bin/qg.js`（`$BIN_DIR` 默认 `~/.local/bin`）
-- 适配器路径（global）：`~/.pi/agent/extensions/quotaguard.ts`、`~/.claude/statusline.sh`、`~/.claude/hooks/qg-gate.cjs`、`~/.codex/qg-check.sh`
-- 适配器路径（project）：`$PWD/.pi/extensions/quotaguard.ts`、`$PWD/.claude/statusline.sh`、`$PWD/.claude/hooks/qg-gate.cjs`、`$PWD/.codex/qg-check.sh`
-- 安装参数保存到 `~/.config/quotaguard/install.json`（尊重 `XDG_CONFIG_HOME`）：`targets`、`mode`、`scope`、`projectDir`（仅 project）、`binDir`、`withRules`、`mergeSettings`，供 `qg update` 复用
-- 结束时会检查并告警：Node < 20、缺少 `arkcli`、`$BIN_DIR` 不在 `PATH`（需加入 PATH 或设置 `QG_BIN=$BIN_DIR/qg`）；`jq` 可选（qg 自身解析 JSON）
-- 安装器不会自动登录 `arkcli`；首次使用前先在终端完成 `arkcli auth login`（Pi 适配器在 key 未匹配到 profile 时可自动触发 SSO，见下文）
+- Always creates the CLI symlink: `$BIN_DIR/qg -> <repo>/bin/qg.js` (`$BIN_DIR` defaults to `~/.local/bin`)
+- Adapter paths (global): `~/.pi/agent/extensions/quotaguard.ts`, `~/.claude/statusline.sh`, `~/.claude/hooks/qg-gate.cjs`, `~/.codex/qg-check.sh`
+- Adapter paths (project): `$PWD/.pi/extensions/quotaguard.ts`, `$PWD/.claude/statusline.sh`, `$PWD/.claude/hooks/qg-gate.cjs`, `$PWD/.codex/qg-check.sh`
+- Install parameters are saved to `~/.config/quotaguard/install.json` (respects `XDG_CONFIG_HOME`): `targets`, `mode`, `scope`, `projectDir` (project only), `binDir`, `withRules`, `mergeSettings`, reused by `qg update`
+- Runs environment checks and warns about: Node < 20, missing `arkcli`, `$BIN_DIR` not in `PATH` (add it or set `QG_BIN=$BIN_DIR/qg`); `jq` is optional (qg parses JSON itself)
+- The installer never logs into `arkcli`; run `arkcli auth login` in a terminal before first use (the Pi adapter can auto-trigger SSO when the key matches no profile, see below)
 
-### 方式三：npm 全局安装（只安装 CLI）
+### Option 3: npm global install (CLI only)
 
 ```bash
-# github: 简写（npm 需要 git ls-remote/clone，较慢）
+# github: shorthand (npm needs git ls-remote/clone, slower)
 npm install -g github:vince6799/quotaguard
-# 或直接安装 main tarball（更快，推荐）：
+# Or install the main tarball directly (faster, recommended):
 npm install -g https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz
 
-# npm 只安装 qg CLI；随后执行一次安装器以安装适配器并写入 install.json（之后 qg update 可自动重装）
+# npm only installs the qg CLI; run the installer once to install adapters and write install.json (qg update can then reinstall adapters)
 bash "$(npm root -g)/quotaguard/scripts/install.sh"
 ```
 
-- `package.json` 不带 `postinstall`：npm 10 安装 git 依赖时会先在临时 clone 中执行一次 npm 全局重装，触发 `postinstall` 会导致 `uv_cwd` 错误与安装失败，因此适配器由 `install.sh` 单独安装
-- 也可以直接用 `npx` 运行而不安装：`npx -y github:vince6799/quotaguard check`
+- `package.json` has no `postinstall`: when npm 10 installs a git dependency it first runs npm in a temporary clone; a `postinstall` triggers a global reinstall there and fails with `uv_cwd`, so adapters are installed separately by `install.sh`
+- You can also run it without installing via `npx`: `npx -y github:vince6799/quotaguard check`
 
-### 使用
+### Usage
 
 ```bash
-# 查看当前配额与判定（默认 details；查询失败输出 QG ?，退出码恒为 0）
+# Show current quota and policy (default details; prints QG ? on query failure, exit code always 0)
 qg status
 qg status --format line       # QG 5h 24% (494/2000) · wk 91% [soft]
 qg status --format json
 
-qg check                      # 单行摘要；exit 0=ok / 2=soft / 3=hard / 1=error
+qg check                      # one-line summary; exit 0=ok / 2=soft / 3=hard / 1=error
 qg check --format json
 qg check --model-provider <pi-provider> --model <model-id>
 
-qg providers                  # 列出可用 Provider
-qg config                     # 查看生效配置（provider/缓存/阈值/limits/模型上下文）
-qg thresholds                 # 查看当前生效阈值
-qg handover                   # 生成/刷新 <cwd>/docs/HANDOVER.md
-qg init-rules                 # 写入 <cwd>/docs/AGENT_RULES.md 与 HANDOVER.md
-qg update                     # 更新代码并按 install.json 重装适配器
+qg providers                  # list available providers
+qg config                     # show effective config (provider/cache/thresholds/limits/model context)
+qg thresholds                 # show effective thresholds
+qg handover                   # create/refresh <cwd>/docs/HANDOVER.md
+qg init-rules                 # write <cwd>/docs/AGENT_RULES.md and HANDOVER.md
+qg update                     # update code and reinstall adapters from install.json
 ```
 
-## 阈值、判定与退出码
+## Thresholds, evaluation, and exit codes
 
-默认阈值（每个窗口的 soft / hard 独立配置，`0` 表示该级别不限制；`soft=0 && hard=0` 表示关闭该窗口）：
+Default thresholds (soft / hard configured independently per window; `0` means that level is unlimited; `soft=0 && hard=0` disables the window):
 
-| 级别 | 5h 窗口（默认） | weekly 窗口（默认） | monthly 窗口（默认） | 动作 |
+| Level | 5h window (default) | weekly window (default) | monthly window (default) | Action |
 | :--- | :--- | :--- | :--- | :--- |
-| soft | ≥ 75% | ≥ 88% | ≥ 98.5% | 完成当前微任务到干净可提交状态，不再开新微任务 |
-| hard | ≥ 85% | ≥ 95% | ≥ 99% | 立即停止，写 HANDOVER，结束本轮 |
+| soft | ≥ 75% | ≥ 88% | ≥ 98.5% | Finish the current micro-task to a clean committable state; start no new micro-task |
+| hard | ≥ 85% | ≥ 95% | ≥ 99% | Stop immediately, write HANDOVER, end this round |
 
-- 环境变量覆盖（env 优先于配置文件；兼容旧 `AFP_*` 变量名）：
-  - 5h：`QG_SOFT` / `QG_HARD`（旧 `AFP_SOFT` / `AFP_HARD`）
-  - weekly：`QG_WEEKLY_SOFT` / `QG_WEEKLY_HARD`（旧 `AFP_WEEKLY_SOFT` / `AFP_WEEKLY_HARD`）
-  - monthly：`QG_MONTHLY_SOFT` / `QG_MONTHLY_HARD`（别名 `QG_MONTH_SOFT` / `QG_MONTH_HARD`；旧 `AFP_*` 同名兼容；默认 `98.5/99`）
-  - 自适应护栏缓冲：`QG_BUFFER`（默认 `8`；旧 `AFP_BUFFER`）
-- 自适应护栏：仅当当前级别为 `ok` 且有 5h 窗口、5h hard > 0、buffer > 0 时，若 `5h percent + buffer >= 5h hard` → 判定为 soft，reason 为 `5h+buffer>=hard`
-- 判定顺序：任一已启用窗口达到 hard → `hard`；否则任一达到 soft 或触发护栏 → `soft`；否则 `ok`
-- **按限制展示**：只有「快照中存在该窗口」且「该窗口 soft 或 hard 任一 > 0」才参与判定与展示（5h / wk / mo 顺序）。如果全部窗口都无限制，或账号无配额限制（普通 API / 无 quota 订阅，空快照）→ 不显示任何状态，`qg check` 退出码 0
-- 退出码：`0 = ok`、`2 = soft`、`3 = hard`、`1 = error`（`qg status` 恒返回 0；`qg check` 查询/解析失败返回 1）
-- 查询失败：`qg status` 输出 `QG ?` 且退出 0；`qg check` 向 stderr 输出错误且退出 1
-- 缓存：上游查询结果默认缓存 30s，路径 `$QG_CACHE_DIR` 或 `${XDG_CACHE_HOME:-~/.cache}/quotaguard/<provider>[:profile].json`；`cacheTtlSeconds`（配置）/ `QG_CACHE_TTL`（秒，env 优先）可调，`0` 关闭
+- Environment overrides (env takes precedence over config; legacy `AFP_*` names supported):
+  - 5h: `QG_SOFT` / `QG_HARD` (legacy `AFP_SOFT` / `AFP_HARD`)
+  - weekly: `QG_WEEKLY_SOFT` / `QG_WEEKLY_HARD` (legacy `AFP_WEEKLY_SOFT` / `AFP_WEEKLY_HARD`)
+  - monthly: `QG_MONTHLY_SOFT` / `QG_MONTHLY_HARD` (aliases `QG_MONTH_SOFT` / `QG_MONTH_HARD`; legacy `AFP_*` compatible; default `98.5/99`)
+  - Adaptive guardrail buffer: `QG_BUFFER` (default `8`; legacy `AFP_BUFFER`)
+- Adaptive guardrail: only when current level is `ok` and there is a 5h window with 5h hard > 0 and buffer > 0, if `5h percent + buffer >= 5h hard` → level becomes soft with reason `5h+buffer>=hard`
+- Evaluation order: any enabled window reaching hard → `hard`; else any reaching soft or guardrail triggered → `soft`; else `ok`
+- **Display only limited windows**: only windows that exist in the snapshot and have `soft > 0 || hard > 0` participate in evaluation and display (order 5h / wk / mo). If all windows are unlimited, or the account has no quota limits (normal API / no-quota subscription, empty snapshot) → nothing is displayed and `qg check` exits 0
+- Exit codes: `0 = ok`, `2 = soft`, `3 = hard`, `1 = error` (`qg status` always returns 0; `qg check` returns 1 on query/parse error)
+- Query failure: `qg status` prints `QG ?` and exits 0; `qg check` prints the error to stderr and exits 1
+- Cache: upstream query results are cached for 30s by default at `$QG_CACHE_DIR` or `${XDG_CACHE_HOME:-~/.cache}/quotaguard/<provider>[:profile].json`; adjustable via `cacheTtlSeconds` (config) / `QG_CACHE_TTL` (seconds, env wins); `0` disables caching
 
-## 配置
+## Configuration
 
-配置文件：`$QG_CONFIG` 或 `${XDG_CONFIG_HOME:-~/.config}/quotaguard/config.json`（不存在时使用默认值与 env）：
+Config file: `$QG_CONFIG` or `${XDG_CONFIG_HOME:-~/.config}/quotaguard/config.json` (defaults + env when absent):
 
 ```json
 {
@@ -141,28 +141,28 @@ qg update                     # 更新代码并按 install.json 重装适配器
 }
 ```
 
-- `provider`：Provider 名称（注册名 `volcengine-agent-plan`，别名 `volcengine`）；优先级 env `QG_PROVIDER` / `AFP_PROVIDER` > 配置 `provider` > 默认 `volcengine-agent-plan`
-- `cacheTtlSeconds`：`>= 0` 的数字；否则回退默认 30。env `QG_CACHE_TTL`（秒）优先
-- `thresholds`：按窗口 `fiveHour` / `weekly` / `monthly`（monthly 也接受键名 `month`）配置 `{soft, hard}`；值为 0 的含义见上节；`qg thresholds set` 写入时保留配置文件中其他字段
-- `limits`：覆盖 Provider 返回的窗口 `total`，按 `used / total` 重算百分比（无 `used` 时用旧百分比 × 旧 total 推算）；窗口键接受 `fiveHour`/`5h`/`five_hour`、`weekly`/`week`、`monthly`/`month`，值可为数字或 `{ "total": n }`（也接受 `limit`/`value`）。env 对应：
-  - 5h：`QG_5H_TOTAL`（别名 `QG_5H_LIMIT`、`QG_FIVE_HOUR_TOTAL`、`AFP_5H_TOTAL`）
-  - weekly：`QG_WEEKLY_TOTAL`（别名 `QG_WEEKLY_LIMIT`、`AFP_WEEKLY_TOTAL`）
-  - monthly：`QG_MONTHLY_TOTAL`（别名 `QG_MONTHLY_LIMIT`、`QG_MONTH_TOTAL`、`AFP_MONTHLY_TOTAL`）
-  - 优先级：env > 模型映射 `models.*.limits` > 配置 `limits` > Provider 返回值
-- `models`：按当前实际模型/Provider 解析配额 profile 与 limits。查找键顺序：`provider/model` → `provider` → `model`；值可含 `profile`、`limits`、`allowDefault`
-- **模型上下文解析**（避免展示错订阅的额度）：
-  1. 模型 Provider / 模型 ID 来源：CLI `--model-provider` / `--model` > env `QG_MODEL_PROVIDER` / `QG_MODEL` > env `PI_PROVIDER` / `PI_MODEL`
-  2. API Key 来源：env `QG_MODEL_API_KEY` > Pi 配置（`$QG_PI_MODELS` 或 `${PI_AGENT_DIR:-~/.pi/agent}/models.json` 中 `providers[provider].apiKey`）；baseUrl 同理取 `QG_MODEL_BASE_URL` > Pi 配置。支持 Pi models.json 的 `$NAME` / `${NAME}` / `$!` / `$$` 插值与 `!command`（5s 超时）
-  3. 用 API Key 匹配 arkcli 配置（`$QG_ARKCLI_CONFIG` 或 `~/.arkcli/config.yaml`）里 profiles 的 `api_key` 或 `available_api_keys`；匹配到则查询时带 `--profile <name>`
-  4. API Key 未匹配到 profile 时，若 `models` 映射配置了 `profile` 则使用该 `profile`
-  5. 对 `volcengine-agent-plan`：若存在 providerName 但无法解析 API Key（`missingApiKey`）或 API Key 未匹配到任何 profile，且映射未配置 `profile` 也未配置 `allowDefault: true`，CLI 会报错并隐藏状态栏（不会回退默认 profile 误用其他订阅的额度）；设置为 `allowDefault: true` 可使用默认 profile
-  6. 无 providerName（未识别当前模型）时使用 arkcli 默认 profile
-- 其他 env：`QG_PROVIDER`、`QG_ARKCLI_BIN` / `ARKCLI_BIN`、`QG_CALLER_NAME`（默认 `quotaguard`，兼容 `AFP_CALLER_NAME`）、`QG_CACHE_DIR`、`QG_CACHE_TTL`、`QG_CONFIG`、`QG_PI_MODELS`、`QG_ARKCLI_CONFIG`
-- `qg config` 展示：配置路径、生效 provider、cacheTtlSeconds、阈值（含 buffer）、limits、模型上下文（provider/model/profile/tier/unmatched/API Key 后 4 位及未匹配原因）；在 Pi 外无 `PI_PROVIDER`/`QG_MODEL_PROVIDER` 时仍会输出一行提示（使用 arkcli 默认 profile）；`--format json` 输出结构化结果（含 `missingApiKey`/`unmatchedReason`）
+- `provider`: provider name (registered name `volcengine-agent-plan`, alias `volcengine`); precedence env `QG_PROVIDER` / `AFP_PROVIDER` > config `provider` > default `volcengine-agent-plan`
+- `cacheTtlSeconds`: number `>= 0`; otherwise falls back to default 30. Env `QG_CACHE_TTL` (seconds) takes precedence
+- `thresholds`: per window `fiveHour` / `weekly` / `monthly` (`month` also accepted for monthly) as `{soft, hard}`; `0` behavior as above; `qg thresholds set` preserves other config fields
+- `limits`: overrides the window `total` returned by the provider and recomputes percent from `used / total` (when `used` is absent, derives it from old percent × old total); window keys accept `fiveHour`/`5h`/`five_hour`, `weekly`/`week`, `monthly`/`month`; values may be a number or `{ "total": n }` (`limit`/`value` also accepted). Env equivalents:
+  - 5h: `QG_5H_TOTAL` (aliases `QG_5H_LIMIT`, `QG_FIVE_HOUR_TOTAL`, `AFP_5H_TOTAL`)
+  - weekly: `QG_WEEKLY_TOTAL` (aliases `QG_WEEKLY_LIMIT`, `AFP_WEEKLY_TOTAL`)
+  - monthly: `QG_MONTHLY_TOTAL` (aliases `QG_MONTHLY_LIMIT`, `QG_MONTH_TOTAL`, `AFP_MONTHLY_TOTAL`)
+  - Precedence: env > model mapping `models.*.limits` > config `limits` > provider value
+- `models`: resolve quota profile and limits for the active model/provider. Lookup key order: `provider/model` → `provider` → `model`; values may include `profile`, `limits`, `allowDefault`
+- **Model context resolution** (avoid showing quota from the wrong subscription):
+  1. Model provider / model ID source: CLI `--model-provider` / `--model` > env `QG_MODEL_PROVIDER` / `QG_MODEL` > env `PI_PROVIDER` / `PI_MODEL`
+  2. API key source: env `QG_MODEL_API_KEY` > Pi config (`$QG_PI_MODELS` or `providers[provider].apiKey` in `${PI_AGENT_DIR:-~/.pi/agent}/models.json`); baseUrl similarly from `QG_MODEL_BASE_URL` > Pi config. Pi models.json `$NAME` / `${NAME}` / `$!` / `$$` interpolation and `!command` are supported (5s timeout)
+  3. Match the API key against `api_key` / `available_api_keys` of profiles in arkcli config (`$QG_ARKCLI_CONFIG` or `~/.arkcli/config.yaml`); on match, query with `--profile <name>`
+  4. If the API key matches no profile, use the `profile` configured in the `models` mapping if present
+  5. For `volcengine-agent-plan`: if providerName exists but the API key cannot be resolved (`missingApiKey`) or matches no profile, and the mapping has neither `profile` nor `allowDefault: true`, the CLI errors and hides the status bar (it never falls back to the default profile and shows another subscription's quota); set `allowDefault: true` to use the default profile
+  6. Without providerName (active model unknown), the arkcli default profile is used
+- Other env: `QG_PROVIDER`, `QG_ARKCLI_BIN` / `ARKCLI_BIN`, `QG_CALLER_NAME` (default `quotaguard`, legacy `AFP_CALLER_NAME`), `QG_CACHE_DIR`, `QG_CACHE_TTL`, `QG_CONFIG`, `QG_PI_MODELS`, `QG_ARKCLI_CONFIG`
+- `qg config` shows: config path, effective provider, cacheTtlSeconds, thresholds (with buffer), limits, model context (provider/model/profile/tier/unmatched/last 4 chars of API key and unmatched reason); outside Pi without `PI_PROVIDER`/`QG_MODEL_PROVIDER` it still prints a hint line (uses the arkcli default profile); `--format json` outputs structured data (including `missingApiKey`/`unmatchedReason`)
 
-### Volcengine Provider 查询命令
+### Volcengine provider query command
 
-`qg` 内部等价执行（只读，不消耗模型额度）：
+`qg` internally runs the equivalent of (read-only, consumes no model quota):
 
 ```bash
 ARKCLI_NO_UPDATE_NOTIFIER=1 ARKCLI_CALLER_TYPE=ai_agent ARKCLI_CALLER_NAME=quotaguard \
@@ -170,192 +170,192 @@ ARKCLI_NO_UPDATE_NOTIFIER=1 ARKCLI_CALLER_TYPE=ai_agent ARKCLI_CALLER_NAME=quota
   arkcli usage plan --product agent-plan --format json [--profile <name>]
 ```
 
-- 解析 `items[]` 中 `product=="agent-plan" && edition=="personal"` 的 `periods`（label：`5h` / `weekly` / `monthly`）
-- 合法 JSON 但无该条目（普通 API / 无 quota 订阅）返回空快照，按“无限制/无显示”处理
-- 合法 JSON 且缺少 5h 不报错，该窗口为 null；非法 JSON / 非 items 结构 / arkcli 非 0 退出 → 查询失败
-- `arkcli` 查找顺序：`QG_ARKCLI_BIN` > `ARKCLI_BIN` > `~/.nvm/versions/node/<node-version>/bin/arkcli` > `/usr/local/bin/arkcli` > `/opt/homebrew/bin/arkcli` > `PATH` 中 `arkcli`
-- 超时 15s
+- Parses `periods` of the item in `items[]` with `product=="agent-plan" && edition=="personal"` (labels `5h` / `weekly` / `monthly`)
+- Valid JSON without that item (normal API / no-quota subscription) returns an empty snapshot, treated as "unlimited / hidden"
+- Valid JSON missing 5h is not an error; that window is null; invalid JSON / non-items structure / non-zero arkcli exit → query failed
+- `arkcli` lookup order: `QG_ARKCLI_BIN` > `ARKCLI_BIN` > `~/.nvm/versions/node/<node-version>/bin/arkcli` > `/usr/local/bin/arkcli` > `/opt/homebrew/bin/arkcli` > `arkcli` on `PATH`
+- Timeout 15s
 
-### 阈值配置命令
+### Threshold commands
 
 ```bash
-qg thresholds                                  # 查看当前生效阈值（env 优先于配置文件）
+qg thresholds                                  # show effective thresholds (env overrides config)
 qg thresholds show
-qg thresholds --format json                    # 机器可读输出（含阈值与原始配置）
+qg thresholds --format json                    # machine-readable output (thresholds + raw config)
 
-# 设置 soft / hard（窗口别名：5h|fivehour|five_hour；weekly|wk|week；monthly|mo|month）
+# Set soft / hard (window aliases: 5h|fivehour|five_hour; weekly|wk|week; monthly|mo|month)
 qg thresholds set 5h 70 80                     # 5h soft=70% hard=80%
-qg thresholds set wk 85 92 mo 98.5 99          # 可一次设置多个窗口
-qg thresholds set mo 0 0                       # 0/0 表示不限制/关闭该窗口展示
-qg thresholds set 5h 65 75                     # 单级别 0 表示该级别不限制
+qg thresholds set wk 85 92 mo 98.5 99          # multiple windows at once
+qg thresholds set mo 0 0                       # 0/0 means unlimited / disable the window
+qg thresholds set 5h 65 75                     # 0 for one level disables that level
 
-qg thresholds reset                            # 删除全部 thresholds 配置，恢复默认
-qg thresholds reset mo                         # 仅删除某个窗口的 thresholds 配置
+qg thresholds reset                            # remove all thresholds config, restore defaults
+qg thresholds reset mo                         # remove thresholds config for one window only
 ```
 
-- 写入 `~/.config/quotaguard/config.json` 的 `thresholds`（无损保留 provider/cacheTtlSeconds/limits/models 等其他字段）
-- 设置时若 `QG_*` / `AFP_*` env 正覆盖该窗口，会向 stderr 输出 WARN；查看时列出当前生效的 env 变量
+- Writes `thresholds` in `~/.config/quotaguard/config.json` (losslessly preserves provider/cacheTtlSeconds/limits/models and other fields)
+- If `QG_*` / `AFP_*` env vars override the window during `set`, a WARN is printed to stderr; `show` lists the env vars currently in effect
 
-## Agent 适配器
+## Agent adapters
 
-安装后在各 Agent 中的行为：
+Behavior in each agent after installation:
 
-- **Pi**：`~/.pi/agent/extensions/quotaguard.ts`（global）或项目 `.pi/extensions/quotaguard.ts`
-  - 扩展命令 `/qg`：强制刷新并展示配额明细
-  - footer 状态键 `qg`：`QG 5h X% (used/total) · wk Y% [soft|hard]`，只展示有限制的窗口；无配额限制时清除显示
-  - 刷新时机：`session_start`、`turn_end`、`agent_settled`、`tool_execution_end`（8s 节流）、每 60s，以及 `model_select`（先清旧显示再按新模型刷新）
-  - 通过 `qg check --format json` 取数，并把当前 `ctx.model.provider/id` 与 `modelRegistry.getProviderAuth()` 解析出的 `auth.apiKey`/`auth.baseUrl` 以 `QG_MODEL_*` 传给 qg；切换模型/Provider 时若正在查询会排队并用新模型重新查询（丢弃旧结果）
-  - **注意**：Pi 的 `pi.exec` 不支持 `env` 选项（子进程只继承宿主 `process.env`），适配器用 `env KEY=VALUE ... <cmd>` 包装命令注入 `QG_MODEL_*` / `QG_CALLER_NAME` / `ARKCLI_NO_UPDATE_NOTIFIER`；直接修改 `pi.exec` 的 `options.env` 不会生效
-  - 切换模型/Provider 时主动检查该 provider 是否解析到 API Key：无认证或 qg 报“未匹配到任何 arkcli profile”/“无法解析实际模型 Provider”/arkcli 未登录（`NotLogin`/`arkcli auth login`/`未登录`）时，默认自动启动火山 SSO 两段式登录：`arkcli auth login volc-sso --no-browser` 获取 URL，通过 widget + notify 直接给出认证链接（状态栏显示 `QG 需 SSO 认证（见链接）`），然后在 pi TUI 输入框粘贴 base64 授权码，再执行 `arkcli auth login --no-browser --code <code>`；设置 `QG_AUTO_SSO=0` 可关闭；切换模型/Provider 时重置尝试记录并重新触发（SSO 进行中切换时排队，完成后按最新 provider 重新触发）
-  - 查询失败显示 `QG ? (query failed)`；安装后需在 pi 中执行 `/reload`
-- **Claude Code**：`~/.claude/statusline.sh` + `~/.claude/hooks/qg-gate.cjs`（项目级为 `$PWD/.claude/...`）
-  - 未加 `--merge-settings` 时 install.sh 只打印 `settings.json` 配置片段，需手动粘贴；加了则自动合并并备份 `settings.json.bak`
-  - `statusline.sh` 执行 `qg check --format line`：查询失败输出 `QG ?`；无配额限制输出空字符串
-  - `qg-gate.cjs` 作为 `UserPromptSubmit` hook：读取 stdin 事件，执行 `qg check --format json`，soft/hard 时通过 `hookSpecificOutput.additionalContext`（或 `systemMessage`）注入停工约束；查询失败静默退出 0；`QG_HOOK_BLOCK=1` 且 hard 时退出 2 阻断
-  - 若原已有 `statusLine`：`--merge-settings` 会把原命令保存到 `quotaguard-statusline.orig`，生成 `quotaguard-statusline.sh` 包装脚本（先输出原内容，再以新行追加 QG 状态）；重复安装只更新 wrapper，不重复追加；卸载时恢复原 `statusLine`
-- **Codex**：`~/.codex/qg-check.sh`（项目级 `$PWD/.codex/qg-check.sh`）
-  - 用法 `./.codex/qg-check.sh [--quiet]`：内部执行 `qg check --format line`，退出码同 `qg check`（0/2/3/1）
-  - 正常输出一行 `QG ... (level=...)`；soft/hard 追加 ACTION 提示；查询失败输出 `QG ? (query failed)` 并退出 1（`--quiet` 静默）；无配额限制静默退出 0
-  - 规则片段由 `--with-rules` 在 `AGENTS.md` 存在时追加（标记 `<!-- quotaguard-rules -->`）
-- **规则模板**：`qg init-rules [--dir <dir>] [--force]` 在目标目录写入 `docs/AGENT_RULES.md` 与 `docs/HANDOVER.md`；已存在文件默认跳过，`--force` 覆盖
+- **Pi**: `~/.pi/agent/extensions/quotaguard.ts` (global) or project `.pi/extensions/quotaguard.ts`
+  - Extension command `/qg`: force refresh and show quota details
+  - Footer status key `qg`: `QG 5h X% (used/total) · wk Y% [soft|hard]`, only limited windows; cleared when there are no quota limits
+  - Refresh triggers: `session_start`, `turn_end`, `agent_settled`, `tool_execution_end` (8s throttle), every 60s, and `model_select` (clears old display, then refreshes for the new model)
+  - Queries via `qg check --format json` and passes the current `ctx.model.provider/id` and the `auth.apiKey`/`auth.baseUrl` resolved by `modelRegistry.getProviderAuth()` to qg via `QG_MODEL_*`; if a query is in flight during a model/provider switch, the refresh is queued and re-run with the new model (stale results discarded)
+  - **Note**: Pi's `pi.exec` does not support an `env` option (the child process only inherits the host `process.env`); the adapter wraps the command with `env KEY=VALUE ... <cmd>` to inject `QG_MODEL_*` / `QG_CALLER_NAME` / `ARKCLI_NO_UPDATE_NOTIFIER`; setting `options.env` on `pi.exec` has no effect
+  - On model/provider switch the adapter proactively checks whether the provider resolves an API key; when unauthenticated or qg reports "does not match any arkcli profile" / "cannot resolve API key for active model provider" / arkcli not logged in (`NotLogin` / `arkcli auth login` / `not logged in`), it starts the Volcengine two-step SSO login automatically by default: `arkcli auth login volc-sso --no-browser` yields a URL, shown directly via widget + notify (status bar shows `QG requires SSO (see link)`), then paste the base64 authorization code into the pi TUI input prompt, which runs `arkcli auth login --no-browser --code <code>`; set `QG_AUTO_SSO=0` to disable; attempts are reset and re-triggered on model/provider switch (switching while SSO is in flight queues and re-triggers for the latest provider)
+  - Query failure shows `QG ? (query failed)`; after installation run `/reload` in pi
+- **Claude Code**: `~/.claude/statusline.sh` + `~/.claude/hooks/qg-gate.cjs` (project: `$PWD/.claude/...`)
+  - Without `--merge-settings`, install.sh only prints the `settings.json` snippet for manual pasting; with it, it merges automatically and backs up `settings.json.bak`
+  - `statusline.sh` runs `qg check --format line`: prints `QG ?` on query failure and nothing when there are no quota limits
+  - `qg-gate.cjs` as a `UserPromptSubmit` hook: reads the stdin event, runs `qg check --format json`, and for soft/hard injects stop constraints via `hookSpecificOutput.additionalContext` (or `systemMessage`); silently exits 0 on query failure; with `QG_HOOK_BLOCK=1` and hard it exits 2 to block
+  - If a `statusLine` already exists: `--merge-settings` saves the original command to `quotaguard-statusline.orig` and generates the `quotaguard-statusline.sh` wrapper (prints original output first, then appends QG status on a new line); reinstalls only update the wrapper and never duplicate lines; uninstall restores the original `statusLine`
+- **Codex**: `~/.codex/qg-check.sh` (project: `$PWD/.codex/qg-check.sh`)
+  - Usage `./.codex/qg-check.sh [--quiet]`: runs `qg check --format line`, exit code same as `qg check` (0/2/3/1)
+  - Normal output is one line `QG ... (level=...)`; soft/hard append an ACTION line; query failure prints `QG ? (query failed)` and exits 1 (`--quiet` silences it); no quota limits exits 0 silently
+  - Rule snippets are appended by `--with-rules` when `AGENTS.md` exists (marker `<!-- quotaguard-rules -->`)
+- **Rule templates**: `qg init-rules [--dir <dir>] [--force]` writes `docs/AGENT_RULES.md` and `docs/HANDOVER.md` in the target directory; existing files are skipped unless `--force`
 
-## 其他 CLI 命令
+## Other CLI commands
 
 ```bash
-qg providers [--format line|json]             # 列出注册的 Provider（去重，输出 id + label）
-qg config [--format line|json]                # 展示生效配置与模型上下文
+qg providers [--format line|json]             # list registered providers (deduped, id + label)
+qg config [--format line|json]                # show effective config and model context
 
-qg handover [选项]                            # 生成/刷新 HANDOVER.md 骨架
-  --path <file>                               # 目标文件（默认 <cwd>/docs/HANDOVER.md）
-  --stdout                                    # 只打印新记录，不写文件
+qg handover [options]                         # create/refresh the HANDOVER.md skeleton
+  --path <file>                               # target file (default <cwd>/docs/HANDOVER.md)
+  --stdout                                    # print the new record only, do not write
   --done <text> --next <text> --in-progress <text> --notes <text>
-  # 已有文件时新记录插到最上方（保留最近 3 次）；查询失败时仍会写入 level=unknown 记录
+  # with an existing file the new record is inserted at the top (latest 3 kept); on query failure a level=unknown record is still written
 
-qg init-rules [--dir <dir>] [--force]         # 写入 docs/AGENT_RULES.md 与 docs/HANDOVER.md
+qg init-rules [--dir <dir>] [--force]         # write docs/AGENT_RULES.md and docs/HANDOVER.md
 qg --version | -v
 qg --help | -h
 ```
 
-`qg status` / `qg check` 输出格式：
+`qg status` / `qg check` output formats:
 
-- `line`：`QG 5h 24% (494/2000) · wk 91% [soft]`（只有 active 窗口；无限制时为空）
-- `details`（`status` 默认）：provider/tier/level/reasons、各窗口百分比与 used/total/reset、阈值、护栏行
-- `json`：`{ snapshot, policy }` 完整 JSON。
+- `line`: `QG 5h 24% (494/2000) · wk 91% [soft]` (only active windows; empty when unlimited)
+- `details` (default for `status`): provider/tier/level/reasons, per-window percent and used/total/reset, thresholds, guardrail line
+- `json`: full `{ snapshot, policy }` JSON.
 
-## 更新
+## Update
 
 ```bash
-qg update              # 更新代码 + 按上次安装记录重装适配器
-qg update --check      # git 安装：fetch 后显示落后多少 commit；npm 安装：仅提示将执行 npm install -g
+qg update              # update code + reinstall adapters from the last install record
+qg update --check      # git install: fetch and show how many commits behind; npm install: only shows the npm install -g command
 
-# 或重跑 GitHub 安装命令（bootstrap 会拉取/刷新仓库并重新安装）
+# Or re-run the GitHub install command (bootstrap pulls/refreshes the repo and reinstalls)
 curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
 
-# 本地 git clone 安装：
-cd quotaguard && ./scripts/install.sh --update     # git pull --ff-only 后按本次参数重装
-# 或 git pull && ./scripts/install.sh
+# Local git clone install:
+cd quotaguard && ./scripts/install.sh --update     # git pull --ff-only then reinstall with these args
+# or git pull && ./scripts/install.sh
 
-# npm 全局安装：
+# npm global install:
 npm install -g github:vince6799/quotaguard
-# 或更快（tarball）：
+# or faster (tarball):
 npm install -g https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz
 ```
 
-`qg update` 实际逻辑（`src/core/update.js`）：
+`qg update` actual logic (`src/core/update.js`):
 
-- **git 仓库安装**（bootstrap 到 `~/.local/share/quotaguard` 或 `git clone`）：执行 `git pull --ff-only`（设置 `QG_UPDATE_NO_PULL=1` 可跳过拉取仅重装适配器）；pull 失败（本地改动/分叉）退出 1
-- **npm 全局安装**（当前包目录被判定为 npm 全局包）：执行 `npm install -g --no-audit --no-fund https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz`，失败退出该 npm 退出码；`--check` 不做实际检查，仅输出提示
-  - 更新慢主要来自 npm 走 `github:` 简写时的 git ls-remote/clone（常见 20s+）；改用 main tarball URL 后实测约 7s，`install.sh` 重装适配器本身 < 1s。仍慢时是 GitHub 网络耗时，与 qg 逻辑无关
-- 其他安装方式：报错退出 1，并提示 git/npm 安装命令
-- 更新代码后读取 `~/.config/quotaguard/install.json`：若存在且含 `targets`，用保存的 `targets/mode/scope/projectDir/binDir/withRules/mergeSettings` 重新执行当前包内的 `scripts/install.sh`（project 作用域会在 `projectDir` 下执行）；成功输出“更新完成”
-- 找不到安装记录时：只更新代码并提示“请重新运行安装命令以更新适配器”，退出 0
-- `install.sh --update` 与 `qg update` 不同：它不读取 `install.json`，而是用本次命令行传入的参数（去掉 `--update`）重装；非 git 仓库（如 bootstrap 用 tarball 下载）会跳过 pull
+- **git repo install** (bootstrap into `~/.local/share/quotaguard` or `git clone`): runs `git pull --ff-only` (set `QG_UPDATE_NO_PULL=1` to skip pulling and only reinstall adapters); pull failure (local changes/diverged) exits 1
+- **npm global install** (package directory detected as an npm global package): runs `npm install -g --no-audit --no-fund https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz`, exiting with the npm exit code on failure; `--check` performs no real check and only prints a hint
+  - Slow updates come mainly from npm's `github:` shorthand doing git ls-remote/clone (often 20s+); using the main tarball URL measures about 7s, and `install.sh` adapter reinstall itself is < 1s. If still slow it is GitHub network time, unrelated to qg logic
+- Other install types: errors and exits 1, printing git/npm install commands
+- After updating code it reads `~/.config/quotaguard/install.json`: if present with `targets`, re-runs the current package's `scripts/install.sh` with the saved `targets/mode/scope/projectDir/binDir/withRules/mergeSettings` (project scope runs in `projectDir`); prints "Update complete" on success
+- When no install record is found: only updates code and prints "Re-run the install command to update adapters", exiting 0
+- `install.sh --update` differs from `qg update`: it does not read `install.json` and reinstalls with the args passed on this command line (minus `--update`); non-git repos (e.g. tarball bootstrap) skip pulling
 
-## 卸载与完全删除
+## Uninstall and complete removal
 
-### 第 1 步：卸载适配器与安装记录
+### Step 1: uninstall adapters and install record
 
-`install.sh --uninstall` 会删除适配器文件、恢复 Claude 设置、清理状态文件与托管的 CLI 软链接。**注意：`--uninstall` 不读取 `install.json`**，作用域/目标/CLI 目录要与安装时一致（默认自动探测目标）。
+`install.sh --uninstall` removes adapter files, restores Claude settings, and cleans the state file and managed CLI symlink. **Note: `--uninstall` does not read `install.json`**, so scope/targets/CLI dir must match the install (targets are auto-detected by default).
 
 ```bash
-# 本地 clone / 当前仓库
-cd <quotaguard 仓库目录>
+# Local clone / current repo
+cd <quotaguard repo dir>
 ./scripts/install.sh --uninstall
 
-# curl bootstrap 安装（默认目录；QG_HOME 自定义则替换路径）
+# curl bootstrap install (default dir; substitute if QG_HOME differs)
 bash "${QG_HOME:-$HOME/.local/share/quotaguard}/scripts/install.sh" --uninstall
 
-# npm 全局安装：必须在 npm uninstall 之前执行，路径用 npm root -g 定位
+# npm global install: must run before npm uninstall; locate via npm root -g
 bash "$(npm root -g)/quotaguard/scripts/install.sh" --uninstall
 
-# 明确指定目标 / 自定义 bin 目录：
+# Explicit targets / custom bin dir:
 ./scripts/install.sh --uninstall --target pi,claude,codex --bin-dir ~/.local/bin
 
-# 项目级安装：在对应项目目录执行并加 --project
-cd <项目目录>
+# Project-level install: run in the project directory with --project
+cd <project dir>
 ./scripts/install.sh --uninstall --project --target pi,claude,codex
 ```
 
-`--uninstall` 实际清理的内容：
+What `--uninstall` actually removes:
 
-- Pi：删除 `quotaguard.ts`（global `~/.pi/agent/extensions/` 或项目 `.pi/extensions/`）→ Pi 中执行 `/reload` 生效
-- Claude：
-  - 删除 `statusline.sh`、`quotaguard-statusline.sh`、`quotaguard-statusline.orig`、`hooks/qg-gate.cjs`
-  - 若 `settings.json` 的 `statusLine.command` 正指向 `quotaguard-statusline.sh`：用 `quotaguard-statusline.orig` 里的原命令恢复；若指向 `statusline.sh`：删除 `statusLine` 字段
-  - 从 `hooks.UserPromptSubmit` 中移除 command 为本 hook 的条目（保留其他 hook；空的 UserPromptSubmit/hooks 字段会删除）
-  - 修改设置时写一份 `settings.json.bak`
-- Codex：删除 `qg-check.sh`
-- 删除 `~/.config/quotaguard/install.json`（尊重 `XDG_CONFIG_HOME`）
-- 若 `$BIN_DIR/qg` 是符号链接且指向当前仓库的 `bin/qg.js`（或 `bin/qg`），删除它；否则保留并提示 `kept ... (not managed by this repo)`（例如用了其他 `--bin-dir` 或已切换仓库路径）
+- Pi: deletes `quotaguard.ts` (global `~/.pi/agent/extensions/` or project `.pi/extensions/`) → run `/reload` in Pi
+- Claude:
+  - Deletes `statusline.sh`, `quotaguard-statusline.sh`, `quotaguard-statusline.orig`, `hooks/qg-gate.cjs`
+  - If `settings.json` `statusLine.command` points to `quotaguard-statusline.sh`: restores the original command from `quotaguard-statusline.orig`; if it points to `statusline.sh`: deletes the `statusLine` field
+  - Removes the entry whose command is this hook from `hooks.UserPromptSubmit` (other hooks kept; empty UserPromptSubmit/hooks fields removed)
+  - Writes `settings.json.bak` when settings are modified
+- Codex: deletes `qg-check.sh`
+- Deletes `~/.config/quotaguard/install.json` (respects `XDG_CONFIG_HOME`)
+- If `$BIN_DIR/qg` is a symlink pointing to this repo's `bin/qg.js` (or `bin/qg`), deletes it; otherwise keeps it and prints `kept ... (not managed by this repo)` (e.g. custom `--bin-dir` or repo moved)
 
-**不会**被 `--uninstall` 清理的内容（见下一步手动删除）：`config.json`、缓存目录、项目 `docs/AGENT_RULES.md` / `docs/HANDOVER.md`、追加到 `CLAUDE.md` / `AGENTS.md` 的规则片段、`settings.json.bak` 备份、源码仓库本身、npm 全局包。
+**Not** removed by `--uninstall` (remove manually in the next steps): `config.json`, cache directory, project `docs/AGENT_RULES.md` / `docs/HANDOVER.md`, rule snippets appended to `CLAUDE.md` / `AGENTS.md`, `settings.json.bak`, the source repo itself, the npm global package.
 
-### 第 2 步：删除源码仓库 / CLI 包
+### Step 2: remove the source repo / CLI package
 
 ```bash
-# npm 全局安装（移除 npm 包与 npm 生成的全局 bin/qg）
+# npm global install (removes the npm package and global bin/qg)
 npm uninstall -g quotaguard
 
-# curl bootstrap 安装（默认 ~/.local/share/quotaguard；与 QG_HOME 一致）
+# curl bootstrap install (default ~/.local/share/quotaguard; match QG_HOME)
 rm -rf "${QG_HOME:-$HOME/.local/share/quotaguard}"
 
-# git clone 本地目录
-rm -rf <quotaguard 仓库目录>
+# git clone local dir
+rm -rf <quotaguard repo dir>
 ```
 
-### 第 3 步：手动清理残留（完全删除）
+### Step 3: manually clean leftovers (complete removal)
 
 ```bash
-# 配置、阈值、可能的剩余安装记录目录（安装记录已由 uninstall 删除，但 config.json 等仍在）
+# Config, thresholds, any remaining install record dir (install.json already removed, config.json etc. remain)
 rm -rf ~/.config/quotaguard
-# 若使用过 XDG_CONFIG_HOME / QG_CONFIG 自定义路径，清理对应文件
+# If custom XDG_CONFIG_HOME / QG_CONFIG paths were used, clean those files
 
-# 上游查询缓存
+# Upstream query cache
 rm -rf ~/.cache/quotaguard
-# 或 $XDG_CACHE_HOME/quotaguard、$QG_CACHE_DIR
+# or $XDG_CACHE_HOME/quotaguard, $QG_CACHE_DIR
 
-# CLI 软链接（若第 1 步提示 kept 或未删除）
+# CLI symlink (if step 1 printed kept or did not remove it)
 rm -f ~/.local/bin/qg
-# 或你使用的 --bin-dir 下的 qg（先 readlink 确认是本项目）
+# or qg under your --bin-dir (check with readlink first)
 
-# Claude 设置备份（确认 settings.json 已恢复后再删）
-rm -f ~/.claude/settings.json.bak        # 项目级则为 <项目>/.claude/settings.json.bak
+# Claude settings backup (delete after confirming settings.json is restored)
+rm -f ~/.claude/settings.json.bak        # project scope: <project>/.claude/settings.json.bak
 
-# 项目中使用 qg init-rules / --with-rules 生成或追加的内容（按需手动处理）：
-#   <项目>/docs/AGENT_RULES.md
-#   <项目>/docs/HANDOVER.md
-#   <项目>/CLAUDE.md 与 <项目>/AGENTS.md 中带 <!-- quotaguard-rules --> 的片段
-# 手动编辑删除即可；HANDOVER.md 可能包含你的交接内容，删除前请确认。
+# Content generated/appended by qg init-rules / --with-rules in projects (manual, as needed):
+#   <project>/docs/AGENT_RULES.md
+#   <project>/docs/HANDOVER.md
+#   the <!-- quotaguard-rules --> snippet in <project>/CLAUDE.md and <project>/AGENTS.md
+# Edit/delete manually; HANDOVER.md may contain your own handover content, verify before deleting.
 ```
 
-其他可选清理：
+Other optional cleanup:
 
-- 环境变量：如果曾在 shell profile 设置 `QG_*` / `AFP_*`（`QG_BIN`、`QG_CONFIG`、`QG_CACHE_DIR`、阈值变量等），请自行从 `~/.zshrc` / `~/.bashrc` 删除
-- `npx` 临时缓存：`~/.npm/_npx`、`npm cache clean --force`（会清整个 npm 缓存，可选）
-- `arkcli` 本身及其配置（`~/.arkcli/`）、Pi 的 `models.json` 不归 quotaguard 管理，按需自行处理；卸载不会注销 arkcli 或修改模型配置
-- `qg update` 的 npm 安装临时目录位于 `~/.npm/_cacache/tmp/git-clone*`，通常由 npm 自动清理
+- Environment variables: if you set `QG_*` / `AFP_*` (`QG_BIN`, `QG_CONFIG`, `QG_CACHE_DIR`, threshold vars, etc.) in shell profiles, remove them from `~/.zshrc` / `~/.bashrc`
+- `npx` temp cache: `~/.npm/_npx`, `npm cache clean --force` (clears the whole npm cache, optional)
+- `arkcli` itself and its config (`~/.arkcli/`), Pi `models.json` are not managed by quotaguard; handle as needed; uninstalling never logs out arkcli or modifies model configs
+- npm temp dirs for `qg update` live under `~/.npm/_cacache/tmp/git-clone*` and are usually cleaned by npm automatically
 
-### 卸载后验证
+### Post-uninstall verification
 
 ```bash
 command -v qg || true
@@ -368,41 +368,43 @@ ls -la ~/.local/bin/qg \
   ~/.codex/qg-check.sh 2>/dev/null
 ```
 
-以上均不存在即清理完成；在 Pi 中执行 `/reload`，重启 Claude Code / Codex 会话以应用设置变更。
+If none of these exist, cleanup is complete; run `/reload` in Pi and restart Claude Code / Codex sessions to apply settings changes.
 
-## 状态栏共存说明
+## Status bar coexistence
 
-- **Claude Code**：`--merge-settings` 不会覆盖已有 `statusLine`：保存原命令到 `quotaguard-statusline.orig`，生成 `quotaguard-statusline.sh` 包装脚本，先输出原 statusline 内容，再以新行追加 QG 状态（无配额限制时不追加）。重复安装只更新 wrapper，不重复追加 QG 行；卸载时恢复原命令并清理 wrapper/orig 与 QG hook（保留其他 hook）。
-- **Pi**：扩展使用独立状态键 `qg`（`ctx.ui.setStatus("qg", ...)`），不会改动其他扩展的状态栏项；无配额限制或尚未取到数据时清除自己的状态项。
-- **Codex**：`qg-check.sh` 包装脚本/规则片段独立；`--with-rules` 仅在 `AGENTS.md` 已存在时追加带 `<!-- quotaguard-rules -->` 标记的片段，不修改已有规则。
+- **Claude Code**: `--merge-settings` never overwrites an existing `statusLine`: it saves the original command to `quotaguard-statusline.orig` and generates the `quotaguard-statusline.sh` wrapper that prints the original statusline and appends QG status on a new line (omitted when there are no quota limits). Reinstalls only update the wrapper and never append duplicate QG lines; uninstall restores the original command and cleans the wrapper/orig and QG hook (other hooks kept).
+- **Pi**: the extension uses its own status key `qg` (`ctx.ui.setStatus("qg", ...)`) and never touches other extensions' status items; it clears its own item when there are no quota limits or before data is available.
+- **Codex**: `qg-check.sh` wrapper and rule snippet are independent; `--with-rules` only appends the `<!-- quotaguard-rules -->` snippet when `AGENTS.md` exists, leaving existing rules untouched.
 
-## 目录结构
+## Repository layout
 
 ```text
-bin/qg.js                    # qg CLI 入口
-src/cli.js                   # CLI 命令：status | check | thresholds | handover | providers | config | init-rules | update
-src/core/schema.js           # 数据结构、退出码常量、periods 解析
-src/core/policy.js           # 阈值解析/判定、自适应护栏、状态行与明细格式
-src/core/config.js           # 配置文件读取/无损写入、provider/cache 配置解析
-src/core/limits.js           # limits env/配置覆盖与百分比重算
-src/core/model-context.js    # Pi models.json / arkcli profile / models 映射解析
-src/core/cache.js            # 上游查询短缓存
-src/core/handover.js         # HANDOVER.md 模板合并与 git 摘要
-src/core/update.js           # qg update：git pull / npm 重装 + 按 install.json 重装适配器
-src/providers/interface.js   # Provider 注册表（volcengine-agent-plan + 别名 volcengine）
-src/providers/volcengine.js  # arkcli usage plan 查询与解析
-adapters/pi/quotaguard.ts    # Pi footer 扩展（/qg、自动 SSO）
+bin/qg.js                    # qg CLI entry
+src/cli.js                   # CLI commands: status | check | thresholds | handover | providers | config | init-rules | update
+src/core/schema.js           # data structures, exit code constants, periods parsing
+src/core/policy.js           # threshold resolution/evaluation, adaptive guardrail, line/details formatting
+src/core/config.js           # config read/lossless write, provider/cache config resolution
+src/core/limits.js           # limits env/config overrides and percent recomputation
+src/core/model-context.js    # Pi models.json / arkcli profile / models mapping resolution
+src/core/cache.js            # short-lived upstream query cache
+src/core/handover.js         # HANDOVER.md template merge and git summary
+src/core/update.js           # qg update: git pull / npm reinstall + adapter reinstall from install.json
+src/providers/interface.js   # provider registry (volcengine-agent-plan + alias volcengine)
+src/providers/volcengine.js  # arkcli usage plan query and parsing
+adapters/pi/quotaguard.ts    # Pi footer extension (/qg, auto SSO)
 adapters/claude/             # statusline.sh + hooks/qg-gate.cjs + rules-snippet.md
 adapters/codex/              # agents-snippet.md + qg-check.sh
-templates/                   # AGENT_RULES.md / HANDOVER.md 模板
-scripts/install.sh           # 跨 Agent 安装/更新/卸载、bootstrap
-test/                        # 单元测试与 mock 数据
-docs/PLAN.md                 # 设计与分阶段计划
+templates/                   # AGENT_RULES.md / HANDOVER.md templates
+scripts/install.sh           # cross-agent install/update/uninstall, bootstrap
+test/                        # unit tests and mock data
+docs/PLAN.md                 # design and phased plan
+docs/index.html              # GitHub Pages (English)
+docs/zh-CN/index.html        # GitHub Pages (Simplified Chinese)
 ```
 
-## 开发规则
+## Development rules
 
-开发协作规则见 `templates/AGENT_RULES.md`（`qg init-rules` 可注入当前仓库 `docs/AGENT_RULES.md` / `docs/HANDOVER.md`）。
+See `templates/AGENT_RULES.md` (`qg init-rules` injects it into the current repo as `docs/AGENT_RULES.md` / `docs/HANDOVER.md`).
 
 ## License
 

@@ -174,7 +174,7 @@ test("qg handover 写入文件并保留最近 3 条记录", async () => {
     assert.equal(code, 0);
   }
   const content = fs.readFileSync(path.join(dir, "docs", "HANDOVER.md"), "utf8");
-  assert.match(content, /^# 交接文档/);
+  assert.match(content, /^# Handover/);
   const records = content.split(/\n(?=## )/).slice(1);
   assert.equal(records.length, 3);
   assert.match(content, /task-3/);

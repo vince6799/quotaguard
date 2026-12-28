@@ -58,7 +58,7 @@ test("install.sh: 全局 copy 安装三端 + CLI symlink", () => {
   const cli = path.join(sb.bin, "qg");
   assert.ok(fs.lstatSync(cli).isSymbolicLink());
   assert.equal(fs.realpathSync(cli), fs.realpathSync(path.join(ROOT, "bin/qg.js")));
-  assert.match(r.stdout, /Claude Code 配置片段/);
+  assert.match(r.stdout, /Claude Code config snippet/);
 
   // copy 模式不破坏用户原有 settings.json
   const settings = JSON.parse(fs.readFileSync(path.join(sb.claude, "settings.json"), "utf8"));

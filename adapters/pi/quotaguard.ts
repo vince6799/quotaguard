@@ -199,7 +199,7 @@ export default function (pi: ExtensionAPI) {
 			}
 		} else if (lastError) {
 			if (lastError.startsWith("SSO")) {
-				text = ctx.ui.theme.fg("warning", "QG 需 SSO 认证（见链接）");
+				text = ctx.ui.theme.fg("warning", "QG requires SSO (see link)");
 			} else {
 				text = ctx.ui.theme.fg("dim", "QG ? (query failed)");
 			}
@@ -255,7 +255,7 @@ export default function (pi: ExtensionAPI) {
 		ssoInFlight = true;
 		try {
 			if (ctx.hasUI) {
-				ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("warning", "QG SSO 启动中…"));
+				ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("warning", "QG SSO starting…"));
 				lastRendered = null;
 			}
 			// Phase 1: 启动火山 SSO（无浏览器两段式，打印 authorize_url 后退出）
@@ -270,16 +270,16 @@ export default function (pi: ExtensionAPI) {
 			const url = data?.authorize_url ? String(data.authorize_url) : "";
 			if (phase1.code !== 0 || !url) {
 				const msg = (phase1.stderr || phase1.stdout || `arkcli auth login exit ${phase1.code}`).slice(0, 300);
-				if (ctx.hasUI) ctx.ui.notify(`quotaguard 自动 SSO 启动失败：${msg}`, "error");
+				if (ctx.hasUI) ctx.ui.notify(`quotaguard auto SSO failed to start: ${msg}`, "error");
 				lastError = `auto SSO failed: ${msg}`;
 				return;
 			}
 
 			const instructions = [
-				"quotaguard：当前模型的 API Key 未匹配到 arkcli profile，已自动启动火山 SSO 登录。",
-				"1) 在任意设备浏览器打开以下 URL 完成 SSO：",
+				"quotaguard: the active model API key does not match any arkcli profile; Volcengine SSO login has been started automatically.",
+				"1) Open the following URL in any browser to complete SSO:",
 				url,
-				"2) 复制页面显示的 base64 授权码，粘贴到下一步输入框中。",
+				"2) Copy the base64 authorization code shown on the page and paste it into the next input prompt.",
 			];
 			if (ctx.hasUI) {
 				if (typeof (ctx.ui as any).setWidget === "function") {
@@ -290,18 +290,18 @@ export default function (pi: ExtensionAPI) {
 
 			let code = "";
 			if ((ctx as any).mode === "tui" && typeof (ctx.ui as any).input === "function") {
-				const pasted = await (ctx.ui as any).input("quotaguard: 粘贴火山 SSO 授权码 (base64)：", "");
+				const pasted = await (ctx.ui as any).input("quotaguard: paste Volcengine SSO authorization code (base64):", "");
 				code = String(pasted ?? "").trim();
 			}
 			if (!code) {
 				if (ctx.hasUI) {
 					if (typeof (ctx.ui as any).setWidget === "function") (ctx.ui as any).setWidget("quotaguard-sso", undefined);
 					ctx.ui.notify(
-						`quotaguard: 未输入授权码。可手动完成登录：\narkcli auth login --no-browser --code <授权码>\n或先在浏览器完成：${url}`,
+						`quotaguard: no authorization code entered. You can complete login manually:\narkcli auth login --no-browser --code <code>\nor finish in the browser first: ${url}`,
 						"warning",
 					);
 				}
-				lastError = "SSO 待授权（请打开链接完成认证）";
+				lastError = "SSO pending (open the link to authenticate)";
 				return;
 			}
 
@@ -318,16 +318,16 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (phase2.code !== 0) {
 				const msg = (phase2.stderr || phase2.stdout || `arkcli auth login exit ${phase2.code}`).slice(0, 300);
-				if (ctx.hasUI) ctx.ui.notify(`quotaguard SSO 登录失败：${msg}`, "error");
+				if (ctx.hasUI) ctx.ui.notify(`quotaguard SSO login failed: ${msg}`, "error");
 				lastError = `SSO login failed: ${msg}`;
 				return;
 			}
-			if (ctx.hasUI) ctx.ui.notify("quotaguard: SSO 登录成功，重新检测配额…", "info");
+			if (ctx.hasUI) ctx.ui.notify("quotaguard: SSO login succeeded, re-checking quota…", "info");
 			lastError = null;
 			latest = null;
 			await refresh(ctx, true);
 		} catch (e: any) {
-			if (ctx.hasUI) ctx.ui.notify(`quotaguard 自动 SSO 出错：${String(e?.message ?? e).slice(0, 200)}`, "error");
+			if (ctx.hasUI) ctx.ui.notify(`quotaguard auto SSO error: ${String(e?.message ?? e).slice(0, 200)}`, "error");
 			lastError = String(e?.message ?? e).slice(0, 200);
 			// 同一 key 不重复尝试
 			ssoAttempted.add(dedupeKey);
@@ -377,11 +377,11 @@ export default function (pi: ExtensionAPI) {
 
 	function needsSsoForError(errText: string): boolean {
 		return (
-			errText.includes("未匹配到任何 arkcli profile") ||
-			errText.includes("无法解析实际模型 Provider") ||
+			errText.includes("does not match any arkcli profile") ||
+			errText.includes("cannot resolve API key for active model provider") ||
 			errText.includes("NotLogin") ||
 			errText.includes("arkcli auth login") ||
-			errText.includes("未登录")
+			errText.includes("not logged in")
 		);
 	}
 
@@ -436,7 +436,7 @@ export default function (pi: ExtensionAPI) {
 				// 未认证（实际模型 Key 未匹配到 arkcli profile / arkcli 未登录）→ 直接给出 SSO 认证链接
 				if (res.code === 1 && shouldAutoSso() && needsSsoForError(errText)) {
 					const dedupeKey = modelDedupeKey(ctx);
-					lastError = "SSO 待授权（请打开链接完成认证）";
+					lastError = "SSO pending (open the link to authenticate)";
 					if (!ssoAttempted.has(dedupeKey)) {
 						ssoAttempted.add(dedupeKey);
 						void startAutoSso(ctx, dedupeKey);
@@ -537,7 +537,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			const lines = formatDetails(r);
 			ctx.ui.notify(
-				lines.length ? lines.join("\n") : "当前无配额限制（状态栏不显示）",
+				lines.length ? lines.join("\n") : "no quota limits currently (status bar hidden)",
 				r.policy.level === "hard" ? "error" : r.policy.level === "soft" ? "warning" : "info",
 			);
 		},

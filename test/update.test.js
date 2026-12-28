@@ -75,7 +75,7 @@ test("qg update：按安装记录重新安装适配器文件（QG_UPDATE_NO_PULL
     env: { ...sb.env, QG_UPDATE_NO_PULL: "1" },
   });
   assert.equal(code, 0, io.text().stderr);
-  assert.match(io.text().stdout, /更新完成/);
+  assert.match(io.text().stdout, /Update complete/);
   const restored = fs.readFileSync(statusline, "utf8");
   assert.match(restored, /quotaguard-statusline-direct/);
   assert.doesNotMatch(restored, /stale content/);
@@ -122,7 +122,7 @@ test("qg update：npm 全局安装时执行 npm install -g 并重新安装适配
     stderr: io.stderr,
   });
   assert.equal(code, 0, io.text().stderr);
-  assert.match(io.text().stdout, /更新完成/);
+  assert.match(io.text().stdout, /Update complete/);
   const log = fs.readFileSync(logFile, "utf8");
   assert.match(log, /root -g/);
   assert.match(log, /install -g .*no-audit/);
@@ -148,7 +148,7 @@ test("qg update：npm 全局安装 --check 提示执行 qg update", () => {
     stderr: io.stderr,
   });
   assert.equal(code, 0, io.text().stderr);
-  assert.match(io.text().stdout, /npm 全局安装/);
+  assert.match(io.text().stdout, /npm global install/);
   assert.match(io.text().stdout, /qg update/);
 });
 
@@ -177,6 +177,6 @@ test("qg update：无安装记录时只更新代码并提示", async () => {
     env: { ...sb.env, QG_UPDATE_NO_PULL: "1" },
   });
   assert.equal(code, 0);
-  assert.match(io.text().stdout, /代码已更新/);
-  assert.match(io.text().stdout, /重新运行安装命令/);
+  assert.match(io.text().stdout, /Code updated/);
+  assert.match(io.text().stdout, /Re-run the install command/);
 });

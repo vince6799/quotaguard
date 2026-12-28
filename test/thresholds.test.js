@@ -68,7 +68,7 @@ test("qg thresholds show：展示生效值与配置路径；env 覆盖优先并�
   const io3 = capture();
   await main(["thresholds", "show"], { ...io3, env: { ...env, QG_SOFT: "60" } });
   assert.match(io3.text().stdout, /5h soft\/hard=60\/80/);
-  assert.match(io3.text().stdout, /env 覆盖生效/);
+  assert.match(io3.text().stdout, /env overrides active/);
 
   const io4 = capture();
   await main(["thresholds", "set", "5h", "71", "81"], { ...io4, env: { ...env, QG_SOFT: "60" } });

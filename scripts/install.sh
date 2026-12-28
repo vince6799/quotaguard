@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quotaguard 统一跨 Agent 安装 / 卸载脚本。
+# quotaguard unified cross-agent install / uninstall script.
 #
 # 用法:
 #   ./scripts/install.sh                          # 自动检测已安装 Agent 并安装（copy、global）
@@ -8,7 +8,7 @@
 #   ./scripts/install.sh --project --with-rules   # 同时注入 AGENT_RULES.md / HANDOVER.md 模板与规则片段
 #   ./scripts/install.sh --uninstall --target pi,claude
 #
-# 直接从 GitHub 安装（无需先 clone；自动把仓库拉取到 ${QG_HOME:-~/.local/share/quotaguard} 后执行）:
+# Install directly from GitHub (no clone needed; pulls the repo into ${QG_HOME:-~/.local/share/quotaguard} and runs):
 #   curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
 #   curl -fsSL .../scripts/install.sh | bash -s -- --target pi,claude --symlink
 #   QG_REF=main QG_HOME=~/.local/share/quotaguard 可覆盖分支/目录；
@@ -50,32 +50,32 @@ STATE_FILE="$STATE_DIR/install.json"
 
 usage() {
     cat <<'USAGE'
-quotaguard 统一跨 Agent 安装 / 卸载脚本。
+quotaguard unified cross-agent install / uninstall script.
 
-用法:
-  ./scripts/install.sh                          # 自动检测已安装 Agent 并安装（copy、global）
+Usage:
+  ./scripts/install.sh                          # auto-detect installed agents and install (copy, global)
   ./scripts/install.sh --target pi,claude --symlink
-  ./scripts/install.sh --project                # 安装到当前仓库 .pi/.claude/.codex
-  ./scripts/install.sh --project --with-rules   # 同时注入 AGENT_RULES.md / HANDOVER.md 模板与规则片段
+  ./scripts/install.sh --project                # install into the current repo's .pi/.claude/.codex
+  ./scripts/install.sh --project --with-rules   # also inject AGENT_RULES.md / HANDOVER.md templates and rule snippets
   ./scripts/install.sh --uninstall --target pi,claude
 
-直接从 GitHub 安装（无需先 clone；自动把仓库拉取到 ${QG_HOME:-~/.local/share/quotaguard} 后执行）:
+Install directly from GitHub (no clone needed; pulls the repo into ${QG_HOME:-~/.local/share/quotaguard} and runs):
   curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
   curl -fsSL .../scripts/install.sh | bash -s -- --target pi,claude --symlink
-  QG_REF=main QG_HOME=~/.local/share/quotaguard 可覆盖分支/目录；
-  QG_REPO_URL=<git-url> / QG_TARBALL_URL=<tar.gz-url> / QG_PREFER_TARBALL=1 可用于镜像或离线包。
+  QG_REF=main QG_HOME=~/.local/share/quotaguard overrides branch/directory;
+  QG_REPO_URL=<git-url> / QG_TARBALL_URL=<tar.gz-url> / QG_PREFER_TARBALL=1 for mirrors or offline packages.
 
-选项:
-  --target <list>     目标 Agent，逗号分隔：pi,claude,codex（可重复指定）
-  --symlink          软链接模式（随 git pull 自动更新）；默认 copy
-  --copy             复制模式（默认）
-  --project          项目级安装（当前目录）
-  --global           全局安装（默认）
-  --with-rules       注入 docs/AGENT_RULES.md、docs/HANDOVER.md 与 CLAUDE.md/AGENTS.md 规则片段
-  --merge-settings   自动合并 Claude Code settings.json（先备份 .bak；默认只打印片段）
-  --bin-dir <dir>    qg CLI 安装目录（默认 ~/.local/bin）
-  --uninstall        卸载已安装文件
-  --update           拉取最新 main 并重新执行安装（保留本次传入的参数；配合 qg update 可复用上次安装参数）
+Options:
+  --target <list>     Target agents, comma-separated: pi,claude,codex (repeatable)
+  --symlink           Symlink mode (updates with git pull); default copy
+  --copy              Copy mode (default)
+  --project           Project-level install (current directory)
+  --global            Global install (default)
+  --with-rules        Inject docs/AGENT_RULES.md, docs/HANDOVER.md and CLAUDE.md/AGENTS.md rule snippets
+  --merge-settings    Auto-merge Claude Code settings.json (backs up .bak first; default prints snippet only)
+  --bin-dir <dir>     qg CLI install dir (default ~/.local/bin)
+  --uninstall         Uninstall installed files
+  --update            Pull latest main and re-run install with the same args (qg update reuses saved params)
   --help
 USAGE
 }
@@ -106,7 +106,7 @@ if [ ! -f "$REPO_DIR/bin/qg.js" ]; then
     REPO_URL="${QG_REPO_URL:-https://github.com/vince6799/quotaguard.git}"
     REF="${QG_REF:-main}"
     TARBALL_URL="${QG_TARBALL_URL:-https://github.com/vince6799/quotaguard/archive/refs/heads/${REF}.tar.gz}"
-    echo "bootstrap: 本地无仓库，拉取 quotaguard ($REF) 到 $BOOT_HOME ..." >&2
+    echo "bootstrap: no local repo, pulling quotaguard ($REF) into $BOOT_HOME ..." >&2
     mkdir -p "$(dirname "$BOOT_HOME")"
 
     fetched=0
@@ -136,7 +136,7 @@ if [ ! -f "$REPO_DIR/bin/qg.js" ]; then
         rm -rf "$tmp"
     fi
     if [ "$fetched" != "1" ] || [ ! -f "$BOOT_HOME/bin/qg.js" ]; then
-        echo "error: 无法从 GitHub 获取 quotaguard（检查网络 / QG_REPO_URL / QG_TARBALL_URL）" >&2
+        echo "error: failed to fetch quotaguard from GitHub (check network / QG_REPO_URL / QG_TARBALL_URL)" >&2
         exit 1
     fi
     REPO_DIR="$BOOT_HOME"
@@ -149,11 +149,11 @@ if [ "$UPDATE" = "1" ]; then
     if [ -d "$REPO_DIR/.git" ]; then
         echo "updating repo: $REPO_DIR" >&2
         if ! git -C "$REPO_DIR" pull --ff-only; then
-            echo "error: git pull 失败（可能本地有改动或分支分叉），请手动处理后重试" >&2
+            echo "error: git pull failed (local changes or diverged branch?); resolve manually and retry" >&2
             exit 1
         fi
     else
-        echo "note: $REPO_DIR 不是 git 仓库，跳过 git 更新（经 bootstrap 安装时每次重跑都会拉取最新）" >&2
+        echo "note: $REPO_DIR is not a git repo; skipping git update (bootstrap installs re-fetch latest each run)" >&2
     fi
     NEW_ARGS=()
     for a in ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}; do
@@ -175,7 +175,7 @@ if [ -z "$TARGETS" ]; then
         detected="${detected:+$detected,}codex"
     fi
     if [ -z "$detected" ]; then
-        echo "未检测到已安装的 Agent，默认安装到全部目标：pi,claude,codex" >&2
+        echo "No installed agents detected; installing for all targets: pi,claude,codex" >&2
         detected="pi,claude,codex"
     fi
     TARGETS="$detected"
@@ -281,7 +281,7 @@ if (changed) {
         esac
     fi
     rm -f "$STATE_FILE"
-    echo "Claude Code 的 settings.json 条目请手动移除（或恢复 .bak 备份）。"
+    echo "Please remove the Claude Code settings.json entries manually (or restore the .bak backup)."
     exit 0
 fi
 
@@ -348,7 +348,7 @@ function writeWrapper() {
   const content = [
     "#!/usr/bin/env bash",
     "# quotaguard-statusline-wrapper",
-    "# 保留原有 statusline 输出，并将 QG 状态作为新行追加（每次安装只更新，不重复追加）",
+    "# Keep the original statusline output and append QG status on a new line (updates in place, never duplicates)",
     "set -uo pipefail",
     "orig_file=" + shq(origPath),
     "orig_cmd=" + d + "$(cat " + d + "$orig_file" + d + " 2>/dev/null || true)" + d,
@@ -395,15 +395,15 @@ if (!exists) doc.hooks.UserPromptSubmit.push({ hooks: [{ type: "command", comman
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(p, JSON.stringify(doc, null, 2) + "\n");
 ' || true
-        echo "merged Claude settings: ${CLAUDE_SETTINGS}（已保留原有 statusLine 并在其后追加 QG 状态行）"
+        echo "merged Claude settings: ${CLAUDE_SETTINGS} (kept existing statusLine, appended QG status line)"
     else
         cat <<EOF
 
-Claude Code 配置片段（粘到 ${CLAUDE_SETTINGS}，或加 --merge-settings 自动合并）:
-  如无 statusLine：
+Claude Code config snippet (paste into ${CLAUDE_SETTINGS}, or pass --merge-settings to merge automatically):
+  If there is no statusLine:
     "statusLine": { "type": "command", "command": "$CLAUDE_DIR/statusline.sh" },
-  如已有 statusLine：加 --merge-settings 会自动生成 $CLAUDE_DIR/quotaguard-statusline.sh 包装脚本，
-  保留原有状态栏输出并在新行追加 QG 状态（不会覆盖原有信息）。
+  If a statusLine already exists: --merge-settings creates a wrapper at $CLAUDE_DIR/quotaguard-statusline.sh,
+  preserving the original statusline output and appending QG status on a new line (never overwrites).
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [ { "type": "command", "command": "$CLAUDE_DIR/hooks/qg-gate.cjs" } ] }
@@ -478,9 +478,9 @@ esac
 
 cat <<EOF
 
-装后指引:
-  - Pi:         在 pi 里执行 /reload，footer 应显示 \`QG 5h X% · wk Y%\`；/qg 查看明细
-  - Claude Code: 重启会话；statusline 显示单行配额；UserPromptSubmit hook 在 soft/hard 注入约束
-  - Codex:      重启会话；在 AGENTS.md 引用规则片段，会话开始/微任务收尾运行 \`$CODEX_DIR/qg-check.sh\`
-  - CLI 验证:   \`$CLI_DEST check\`（exit 0=ok / 2=soft / 3=hard / 1=error）
+Next steps:
+  - Pi:          run /reload in pi; the footer should show \`QG 5h X% · wk Y%\`; /qg shows details
+  - Claude Code: restart the session; statusline shows the one-line quota; UserPromptSubmit hook injects soft/hard constraints
+  - Codex:       restart the session; reference the rule snippet in AGENTS.md; run \`$CODEX_DIR/qg-check.sh\` at session start / after each micro-task
+  - CLI check:   \`$CLI_DEST check\` (exit 0=ok / 2=soft / 3=hard / 1=error)
 EOF

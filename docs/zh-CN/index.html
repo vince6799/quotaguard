@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quotaguard — AI 订阅配额守卫</title>
+<meta name="description" content="quotaguard (qg) 统一监控 Agent Plan 多窗口配额（5h / weekly / monthly），并在 soft / hard 阈值触发时向 Pi、Claude Code、Codex 注入停工交接约束。">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="../">quota<span>guard</span></a>
+    <nav>
+      <a href="#features">特性</a>
+      <a href="#install">安装</a>
+      <a href="#usage">使用</a>
+      <a href="#adapters">适配器</a>
+      <a href="#cli">CLI</a>
+      <a href="https://github.com/vince6799/quotaguard">GitHub</a>
+      <a class="lang" href="../">English</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <h1><small>AI 订阅配额守卫</small>quotaguard</h1>
+      <p class="lead">统一查看订阅的多窗口配额（5h / weekly / monthly），在达到 soft / hard 阈值时让 Pi、Claude Code、Codex 干净收尾并交接，而不是把额度烧光。</p>
+      <div class="badges">
+        <span class="badge"><b>qg</b> CLI · 零运行时依赖</span>
+        <span class="badge">Node.js <b>≥ 20</b></span>
+        <span class="badge">Provider: <b>volcengine-agent-plan</b></span>
+        <span class="badge">License: <b>MIT</b></span>
+      </div>
+      <div class="cta">
+        <a class="btn primary" href="#install">开始安装</a>
+        <a class="btn ghost" href="https://github.com/vince6799/quotaguard">GitHub 仓库</a>
+        <a class="btn ghost" href="https://github.com/vince6799/quotaguard/blob/main/README.zh-CN.md">完整中文 README</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>为什么用 quotaguard</h2>
+      <p class="sub">soft 时把当前微任务做到干净可提交，hard 时立即停止并写好交接文档，重启后直接继续。</p>
+      <div class="grid">
+        <div class="card">
+          <h3>多窗口阈值</h3>
+          <p>5h / weekly / monthly 各自独立的 <code>soft</code> / <code>hard</code> 阈值。默认 5h 75/85、weekly 88/95、monthly 98.5/99；<code>0</code> 表示不限制。</p>
+        </div>
+        <div class="card">
+          <h3>自适应护栏</h3>
+          <p>开始新微任务前，若 <code>5h percent + QG_BUFFER</code>（默认 8）≥ hard，则视为 soft，给收尾、写交接和 push 留出余量。</p>
+        </div>
+        <div class="card">
+          <h3>按实际订阅取数</h3>
+          <p>从 Pi 的 <code>models.json</code> 解析当前模型的 API Key 并匹配 arkcli profile，避免把另一个订阅的额度显示成当前模型额度。</p>
+        </div>
+        <div class="card">
+          <h3>三端适配器</h3>
+          <p>Pi footer 扩展与 <code>/qg</code>、Claude Code statusline + hook、Codex 包装脚本 + 规则片段，一个安装器统一管理。</p>
+        </div>
+        <div class="card">
+          <h3>交接文档</h3>
+          <p><code>qg handover</code> 生成结构化 <code>docs/HANDOVER.md</code> 骨架：配额快照、git 状态、下一个微任务。</p>
+        </div>
+        <div class="card">
+          <h3>自动 SSO</h3>
+          <p>在 Pi 切换到未认证 provider 时直接给出火山 SSO 认证链接，完成登录后自动重新查询配额。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>安装</h2>
+      <p class="sub">三种方式任选其一，都会安装 <code>qg</code> CLI 与 Agent 适配器。</p>
+      <h3>1 · 从 GitHub 直接安装（无需 clone）</h3>
+<pre>curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash</pre>
+      <p class="sub">带参数：<code>| bash -s -- --target pi,claude --symlink --merge-settings</code></p>
+
+      <h3>2 · git clone</h3>
+<pre>git clone https://github.com/vince6799/quotaguard.git
+cd quotaguard &amp;&amp; ./scripts/install.sh
+npm test   # 无需联网 / arkcli</pre>
+
+      <h3>3 · npm 全局安装（只安装 CLI）</h3>
+<pre>npm install -g https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz
+bash "$(npm root -g)/quotaguard/scripts/install.sh"</pre>
+      <p class="sub">tarball URL 比 <code>github:</code> 简写更快；再执行一次安装器以写入适配器与 <code>install.json</code>。</p>
+    </div>
+  </section>
+
+  <section id="usage">
+    <div class="wrap">
+      <h2>使用</h2>
+      <p class="sub">单行展示配额状态，停工判定以退出码为准。</p>
+<pre>qg status                 # 明细；查询失败输出 QG ?，退出码恒为 0
+qg status --format line   # QG 5h 24% (494/2000) · wk 91% [soft]
+qg check                  # exit 0=ok · 2=soft · 3=hard · 1=error
+qg config                 # 生效的 provider / 缓存 / 阈值 / 模型上下文
+qg thresholds set wk 85 92 mo 98.5 99
+qg handover --next "T2.1b: add config cache"
+qg update                 # 更新代码并重装适配器</pre>
+      <table>
+        <thead><tr><th>级别</th><th>5h（默认）</th><th>weekly（默认）</th><th>monthly（默认）</th><th>动作</th></tr></thead>
+        <tbody>
+          <tr><td><span class="tag warn">soft</span></td><td>≥ 75%</td><td>≥ 88%</td><td>≥ 98.5%</td><td>收尾当前微任务到干净可提交状态，不再开新微任务</td></tr>
+          <tr><td><span class="tag err">hard</span></td><td>≥ 85%</td><td>≥ 95%</td><td>≥ 99%</td><td>立即停止，写 HANDOVER，结束本轮</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="adapters">
+    <div class="wrap">
+      <h2>Agent 适配器</h2>
+      <p class="sub"><code>--target pi,claude,codex</code> 指定目标或自动探测；支持 <code>--copy</code> 复制与 <code>--symlink</code> 软链。</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Pi</h3>
+          <p>footer 状态栏 <code>QG 5h … · wk …</code>、<code>/qg</code> 明细、会话/轮次/工具/模型事件自动刷新；切换到未认证 provider 时直接给出 SSO 链接。</p>
+        </div>
+        <div class="card">
+          <h3>Claude Code</h3>
+          <p><code>statusline.sh</code> 单行配额与 <code>UserPromptSubmit</code> hook 注入 soft/hard 约束；<code>--merge-settings</code> 通过包装脚本保留原有状态栏。</p>
+        </div>
+        <div class="card">
+          <h3>Codex</h3>
+          <p><code>.codex/qg-check.sh [--quiet]</code> 包装脚本（退出码同 qg check，附 ACTION 提示）与 AGENTS.md 规则片段。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cli">
+    <div class="wrap">
+      <h2>CLI 与配置</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>命令</h3>
+          <p><code>status</code>、<code>check</code>、<code>thresholds</code>、<code>handover</code>、<code>providers</code>、<code>config</code>、<code>init-rules</code>、<code>update</code>。</p>
+        </div>
+        <div class="card">
+          <h3>配置文件</h3>
+          <p><code>~/.config/quotaguard/config.json</code>：provider、缓存 TTL、thresholds、limits、models→profile 映射。</p>
+        </div>
+        <div class="card">
+          <h3>环境变量</h3>
+          <p><code>QG_SOFT/QG_HARD</code>、<code>QG_WEEKLY_*</code>、<code>QG_MONTHLY_*</code>、<code>QG_BUFFER</code>、<code>QG_5H_TOTAL</code> 等，env 优先于配置文件。</p>
+        </div>
+      </div>
+      <p class="sub" style="margin-top:22px">完整文档：<a href="https://github.com/vince6799/quotaguard/blob/main/README.zh-CN.md">README.zh-CN.md</a> · <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PLAN.md">docs/PLAN.md</a> · <a href="https://github.com/vince6799/quotaguard/blob/main/templates/AGENT_RULES.md">AGENT_RULES.md</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>quotaguard · MIT License · <a href="https://github.com/vince6799/quotaguard">GitHub</a></div>
+    <div><a href="../">English</a> · <a href="./">简体中文</a></div>
+  </div>
+</footer>
+</body>
+</html>

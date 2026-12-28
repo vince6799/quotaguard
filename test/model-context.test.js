@@ -210,7 +210,7 @@ test("cli: 无法解析实际模型 API Key → 报错退出 1（不回退默认
     env: { ...env, QG_PI_MODELS: emptyModels, PI_PROVIDER: "agent-plan", PI_MODEL: "m", QG_CONFIG: path.join(dir, "none.json") },
   });
   assert.equal(code, 1);
-  assert.match(io.text().stderr, /无法解析实际模型 Provider "agent-plan" 的 API Key/);
+  assert.match(io.text().stderr, /cannot resolve API key for active model provider "agent-plan"/);
 
   // models.json 有该 provider 但没有 apiKey → 同样不能回退默认 profile
   const noKeyModels = path.join(dir, "models-no-key.json");
@@ -221,7 +221,7 @@ test("cli: 无法解析实际模型 API Key → 报错退出 1（不回退默认
     env: { ...env, QG_PI_MODELS: noKeyModels, PI_PROVIDER: "agent-plan", PI_MODEL: "m", QG_CONFIG: path.join(dir, "none2.json") },
   });
   assert.equal(code2, 1);
-  assert.match(io2.text().stderr, /无法解析实际模型 Provider/);
+  assert.match(io2.text().stderr, /cannot resolve API key for active model provider/);
 });
 
 test("limits：env 优先于配置，别名与非法值", () => {
@@ -282,7 +282,7 @@ test("cli: 实际模型 Key 未匹配 profile → 报错退出 1（不展示错�
     env: { ...env, QG_MODEL_PROVIDER: "agent-plan-mid", QG_MODEL_API_KEY: "ark-unknown-key" },
   });
   assert.equal(code, 1);
-  assert.match(io.text().stderr, /未匹配到任何 arkcli profile/);
+  assert.match(io.text().stderr, /does not match any arkcli profile/);
   assert.match(io.text().stderr, /agent-plan-mid/);
 });
 

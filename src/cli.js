@@ -23,31 +23,31 @@ const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "ut
 
 const HELP = `quotaguard (qg) v${PKG.version}
 
-用法:
-  qg status [--format line|details|json]   展示当前配额与判定（退出码恒为 0）
-  qg check [--format line|json]            取配额并判定；exit 0=ok / 2=soft / 3=hard / 1=error
-      --model-provider <name> --model <id> 指定实际使用的模型/Provider（默认读 PI_PROVIDER/PI_MODEL）
-  qg handover [选项]                       生成/刷新 HANDOVER.md 骨架
-      --path <file>       目标文件（默认 <cwd>/docs/HANDOVER.md）
-      --stdout            只打印不写文件
+Usage:
+  qg status [--format line|details|json]   Show current quota and policy (exit code is always 0)
+  qg check [--format line|json]            Query quota and evaluate; exit 0=ok / 2=soft / 3=hard / 1=error
+      --model-provider <name> --model <id> Active model/provider (defaults to PI_PROVIDER/PI_MODEL)
+  qg handover [options]                    Create/refresh the HANDOVER.md skeleton
+      --path <file>       Target file (default <cwd>/docs/HANDOVER.md)
+      --stdout            Print only, do not write file
       --done <text> --next <text> --in-progress <text> --notes <text>
-  qg providers [--format line|json]        列出可用 Provider
-  qg config [--format line|json]           展示生效的 Provider/缓存/阈值配置
-  qg thresholds                            查看当前生效阈值
+  qg providers [--format line|json]        List available providers
+  qg config [--format line|json]           Show effective provider/cache/thresholds config
+  qg thresholds                            Show effective thresholds
   qg thresholds set <win> <soft> <hard> ...
-                                           设置阈值（win: 5h|weekly|wk|monthly|mo；0 表示不限制）
-  qg thresholds reset [win ...]            恢复默认阈值（可指定窗口；不带参数重置全部）
-  qg update [--check]                      更新通过 GitHub 安装的 quotaguard（拉取最新 + 重新安装适配器）
-  qg init-rules [--dir <dir>] [--force]    写入 AGENT_RULES.md / HANDOVER.md 模板
+                                           Set thresholds (win: 5h|weekly|wk|monthly|mo; 0 = unlimited)
+  qg thresholds reset [win ...]            Reset thresholds to defaults (specific window or all)
+  qg update [--check]                      Update a GitHub-installed quotaguard (pull latest + reinstall adapters)
+  qg init-rules [--dir <dir>] [--force]    Write AGENT_RULES.md / HANDOVER.md templates
   qg --version | -v
   qg --help | -h
 
-环境变量:
+Environment variables:
   QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME / QG_CACHE_TTL / QG_CONFIG
-  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_MONTHLY_SOFT QG_MONTHLY_HARD（别名 QG_MONTH_SOFT/QG_MONTH_HARD） QG_BUFFER
+  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_MONTHLY_SOFT QG_MONTHLY_HARD (aliases QG_MONTH_SOFT/QG_MONTH_HARD) QG_BUFFER
   QG_MODEL_PROVIDER / QG_MODEL / QG_MODEL_API_KEY / QG_MODEL_BASE_URL / QG_PI_MODELS / QG_ARKCLI_CONFIG
-  （兼容 AFP_* 旧变量名；阈值/limits 中 0 表示不限制；limits 覆盖 Provider 返回的窗口上限）
-  配置文件：~/.config/quotaguard/config.json
+  (legacy AFP_* names are supported; 0 in thresholds/limits means unlimited; limits override provider window totals)
+  Config file: ~/.config/quotaguard/config.json
     {"provider":"volcengine","cacheTtlSeconds":30,"thresholds":{"fiveHour":{"soft":75,"hard":85},"weekly":{"soft":88,"hard":95},"monthly":{"soft":98.5,"hard":99}}}
 `;
 
@@ -158,12 +158,12 @@ export async function main(argv, io = {}) {
     ) {
       throw new Error(
         ctx.missingApiKey
-          ? `无法解析实际模型 Provider "${ctx.providerName}" 的 API Key（models.json 缺失，或 $ENV / !command 为空）；` +
-              `请检查 Pi 的 models.json / 环境变量，或在 config.json 的 models 中配置 "${ctx.providerName}": { "profile": "..." }` +
-              `（如确需使用默认 profile，可设 "allowDefault": true）`
-          : `实际模型 Provider "${ctx.providerName}" 的 API Key 未匹配到任何 arkcli profile；` +
-              `请为对应账号创建/登录 arkcli profile，或在 config.json 的 models 中配置 "${ctx.providerName}": { "profile": "..." }` +
-              `（如确需使用默认 profile，可设 "allowDefault": true）`,
+          ? `cannot resolve API key for active model provider "${ctx.providerName}" (missing from models.json, or $ENV / !command resolved to empty); ` +
+              `check Pi models.json / environment variables, or configure "models" in config.json as "${ctx.providerName}": { "profile": "..." } ` +
+              `(set "allowDefault": true to use the default profile)`
+          : `API key for active model provider "${ctx.providerName}" does not match any arkcli profile; ` +
+              `log in / create an arkcli profile for that account, or configure "models" in config.json as "${ctx.providerName}": { "profile": "..." } ` +
+              `(set "allowDefault": true to use the default profile)`,
       );
     }
 
@@ -191,9 +191,9 @@ export async function main(argv, io = {}) {
           writeOut(stdout, JSON.stringify({ thresholds: th, configFile: configPath(env), config: readRawConfig(env).thresholds ?? null }, null, 2));
         } else {
           writeOut(stdout, fmtThresholdSummary(th));
-          writeOut(stdout, `config: ${configPath(env)}${readRawConfig(env).thresholds ? "" : "（未配置 thresholds，使用默认值/env）"}`);
+          writeOut(stdout, `config: ${configPath(env)}${readRawConfig(env).thresholds ? "" : " (no thresholds in config; using defaults/env)"}`);
           const notes = envOverrideNote(env, Object.values(THRESHOLD_WINDOWS));
-          if (notes.length) writeOut(stdout, `env 覆盖生效（优先于配置文件）: ${notes.join(", ")}`);
+          if (notes.length) writeOut(stdout, `env overrides active (take precedence over config): ${notes.join(", ")}`);
         }
         return EXIT_CODE.OK;
       }
@@ -201,20 +201,20 @@ export async function main(argv, io = {}) {
       if (sub === "set") {
         const rest = positional.slice(2);
         if (rest.length === 0 || rest.length % 3 !== 0) {
-          writeOut(stderr, "用法: qg thresholds set <win> <soft> <hard> [<win> <soft> <hard> ...]\n  win: 5h|weekly|wk|monthly|mo（0 表示不限制；soft/hard 均为 0 关闭该窗口）");
+          writeOut(stderr, "Usage: qg thresholds set <win> <soft> <hard> [<win> <soft> <hard> ...]\n  win: 5h|weekly|wk|monthly|mo (0 = unlimited; soft=0 and hard=0 disables the window)");
           return EXIT_CODE.ERROR;
         }
         const updates = [];
         for (let i = 0; i < rest.length; i += 3) {
           const w = resolveWindowAlias(rest[i]);
           if (!w) {
-            writeOut(stderr, `error: unknown window "${rest[i]}"（可用: 5h, weekly/wk, monthly/mo）`);
+            writeOut(stderr, `error: unknown window "${rest[i]}" (available: 5h, weekly/wk, monthly/mo)`);
             return EXIT_CODE.ERROR;
           }
           const soft = Number(rest[i + 1]);
           const hard = Number(rest[i + 2]);
           if (!Number.isFinite(soft) || soft < 0 || !Number.isFinite(hard) || hard < 0) {
-            writeOut(stderr, `error: ${w.label} 的 soft/hard 必须是非负数字（0 表示不限制），收到: ${rest[i + 1]} ${rest[i + 2]}`);
+            writeOut(stderr, `error: ${w.label} soft/hard must be non-negative numbers (0 = unlimited), got: ${rest[i + 1]} ${rest[i + 2]}`);
             return EXIT_CODE.ERROR;
           }
           updates.push({ w, soft, hard });
@@ -224,13 +224,13 @@ export async function main(argv, io = {}) {
           for (const u of updates) doc.thresholds[u.w.key] = { soft: u.soft, hard: u.hard };
         });
         const th = resolveThresholds(env, loadConfig(env).thresholds);
-        writeOut(stdout, `已更新阈值配置: ${file}`);
+        writeOut(stdout, `updated thresholds config: ${file}`);
         for (const u of updates) {
           writeOut(stdout, `  ${u.w.label} (${u.w.key}): soft=${u.soft}% hard=${u.hard}%${u.soft === 0 && u.hard === 0 ? " (off)" : ""}`);
         }
         writeOut(stdout, fmtThresholdSummary(th));
         const notes = envOverrideNote(env, updates.map((u) => u.w));
-        if (notes.length) writeOut(stderr, `WARN: env ${notes.join(", ")} 正在覆盖上述窗口的配置文件值（unset 后配置才生效）`);
+        if (notes.length) writeOut(stderr, `WARN: env ${notes.join(", ")} currently overrides these config values (unset them to apply config)`);
         return EXIT_CODE.OK;
       }
 
@@ -240,7 +240,7 @@ export async function main(argv, io = {}) {
         for (const n of names) {
           const w = resolveWindowAlias(n);
           if (!w) {
-            writeOut(stderr, `error: unknown window "${n}"（可用: 5h, weekly/wk, monthly/mo）`);
+            writeOut(stderr, `error: unknown window "${n}" (available: 5h, weekly/wk, monthly/mo)`);
             return EXIT_CODE.ERROR;
           }
           targets.push(w);
@@ -256,12 +256,12 @@ export async function main(argv, io = {}) {
           }
         });
         const th = resolveThresholds(env, loadConfig(env).thresholds);
-        writeOut(stdout, `已恢复默认阈值: ${file}`);
+        writeOut(stdout, `reset thresholds to defaults: ${file}`);
         writeOut(stdout, fmtThresholdSummary(th));
         return EXIT_CODE.OK;
       }
 
-      writeOut(stderr, `unknown subcommand "${sub}"（可用: show | set | reset）`);
+      writeOut(stderr, `unknown subcommand "${sub}" (available: show | set | reset)`);
       return EXIT_CODE.ERROR;
     }
 
@@ -318,8 +318,8 @@ export async function main(argv, io = {}) {
           const suffix = ctx.apiKey ? ` key=…${ctx.apiKey.slice(-4)}` : " key=(missing)";
           const reason = ctx.unmatched
             ? ctx.missingApiKey
-              ? " (API Key 缺失，不回退默认 profile)"
-              : " (API Key 未匹配任何 arkcli profile，查询会报错；可配置 models 映射/allowDefault)"
+              ? " (missing API key; will not fall back to default profile)"
+              : " (API key does not match any arkcli profile; queries will fail; configure models mapping/allowDefault)"
             : "";
           writeOut(
             stdout,
@@ -330,10 +330,10 @@ export async function main(argv, io = {}) {
         } else {
           writeOut(
             stdout,
-            "modelContext: (未检测到当前模型：未设置 QG_MODEL_PROVIDER/PI_PROVIDER；在 Pi 中运行或手动指定后生效，否则使用 arkcli 默认 profile)",
+            "modelContext: (no active model detected: QG_MODEL_PROVIDER/PI_PROVIDER not set; run inside Pi or set it explicitly; otherwise the arkcli default profile is used)",
           );
         }
-        if (!fs.existsSync(file)) writeOut(stdout, "（配置文件不存在，使用默认值与 env）");
+        if (!fs.existsSync(file)) writeOut(stdout, "(config file does not exist; using defaults and env)");
       }
       return EXIT_CODE.OK;
     }

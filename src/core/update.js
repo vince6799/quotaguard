@@ -65,11 +65,11 @@ export function updateQuotaguard(opts) {
 
   if (!isGit && !isNpm) {
     stderr.write(
-      "当前 qg 不是 git 仓库或 npm 全局安装（无法自动更新）。\n" +
-        "请重新执行对应安装命令更新：\n" +
-        "  - GitHub 安装：curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash\n" +
-        `  - npm 安装：npm install -g github:vince6799/quotaguard\n` +
-        `    （或更快：npm install -g ${NPM_INSTALL_SPEC}）\n`,
+      "Current qg is not a git repository or npm global install (cannot auto-update).\n" +
+        "Re-run the corresponding install command to update:\n" +
+        "  - GitHub install: curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash\n" +
+        `  - npm install: npm install -g github:vince6799/quotaguard\n` +
+        `    (or faster: npm install -g ${NPM_INSTALL_SPEC})\n`,
     );
     return 1;
   }
@@ -77,18 +77,18 @@ export function updateQuotaguard(opts) {
   if (opts.check) {
     if (isNpm) {
       stdout.write(
-        `当前为 npm 全局安装；运行 \`qg update\` 将执行 \`npm install -g ${NPM_INSTALL_SPEC}\` 更新。\n`,
+        `Current qg is an npm global install; running \`qg update\` will execute \`npm install -g ${NPM_INSTALL_SPEC}\` to update.\n`,
       );
       return 0;
     }
     const f = git(repoRoot, ["fetch", "--quiet", "origin"]);
     if (f.status !== 0) {
-      stderr.write(`检查更新失败（git fetch）：${(f.stderr || f.stdout || "").trim()}\n`);
+      stderr.write(`Update check failed (git fetch): ${(f.stderr || f.stdout || "").trim()}\n`);
       return 1;
     }
     const c = git(repoRoot, ["rev-list", "--count", "HEAD..FETCH_HEAD"]);
     const behind = Number.parseInt((c.stdout || "0").trim(), 10) || 0;
-    stdout.write(behind > 0 ? `有 ${behind} 个新 commit 可用；运行 \`qg update\` 更新\n` : "已是最新版本\n");
+    stdout.write(behind > 0 ? `${behind} new commit(s) available; run \`qg update\` to update\n` : "Already up to date\n");
     return 0;
   }
 
@@ -102,13 +102,13 @@ export function updateQuotaguard(opts) {
       if (n.stdout) stdout.write(n.stdout);
       if (n.stderr) stderr.write(n.stderr);
       if (n.status !== 0) {
-        stderr.write(`npm 更新失败（exit ${n.status ?? 1}）：可手动执行 npm install -g ${NPM_INSTALL_SPEC}\n`);
+        stderr.write(`npm update failed (exit ${n.status ?? 1}): run npm install -g ${NPM_INSTALL_SPEC} manually\n`);
         return n.status || 1;
       }
     } else {
       const p = git(repoRoot, ["pull", "--ff-only"]);
       if (p.status !== 0) {
-        stderr.write(`git pull 失败（可能本地有改动或分支分叉）：${(p.stderr || p.stdout || "").trim()}\n`);
+        stderr.write(`git pull failed (local changes or diverged branch?): ${(p.stderr || p.stdout || "").trim()}\n`);
         return 1;
       }
       const out = (p.stdout || "").trim();
@@ -143,13 +143,13 @@ export function updateQuotaguard(opts) {
       if (r.stdout) stdout.write(r.stdout);
       if (r.stderr) stderr.write(r.stderr);
       if (r.status !== 0) {
-        stderr.write(`重新安装失败（exit ${r.status}）\n`);
+        stderr.write(`Reinstall failed (exit ${r.status})\n`);
         return r.status || 1;
       }
       stdout.write(
         isNpm
-          ? "更新完成：已通过 npm 重新安装，并按上次安装参数重新安装了适配器。\n"
-          : "更新完成：代码已更新，并按上次安装参数重新安装了适配器。\n",
+          ? "Update complete: reinstalled via npm and adapters reinstalled with the previous install parameters.\n"
+          : "Update complete: code updated and adapters reinstalled with the previous install parameters.\n",
       );
       return 0;
     }
@@ -157,8 +157,8 @@ export function updateQuotaguard(opts) {
 
   stdout.write(
     isNpm
-      ? `已重新安装 npm 全局包（${repoRoot}）；未找到安装记录，请重新运行安装命令以更新适配器。\n`
-      : `代码已更新（${repoRoot}）；未找到安装记录，请重新运行安装命令以更新适配器。\n`,
+      ? `Reinstalled npm global package (${repoRoot}); no install record found. Re-run the install command to update adapters.\n`
+      : `Code updated (${repoRoot}); no install record found. Re-run the install command to update adapters.\n`,
   );
   return 0;
 }

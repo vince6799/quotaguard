@@ -75,13 +75,13 @@ function buildMessage(result) {
   }${wk?.resetAt ? ` (reset ${wk.resetAt})` : ""}`;
   if (policy.level === "hard") {
     return [
-      `quotaguard 配额已触发 HARD（${reasons}；${snapshotLine}）。`,
-      "立即停止：不开始/不继续新工作；写/刷新 HANDOVER.md → commit+push → 结束本轮回复。",
+      `quotaguard quota HARD triggered (${reasons}; ${snapshotLine}).`,
+      "Stop immediately: do not start or continue new work; write/refresh HANDOVER.md -> commit+push -> end this reply.",
     ].join("\n");
   }
   return [
-    `quotaguard 配额已触发 SOFT（${reasons}；${snapshotLine}）。`,
-    "把当前微任务做完到干净可提交状态（commit+push+勾选 TASKS），不再开新微任务；刷新 HANDOVER.md；结束本轮回复。",
+    `quotaguard quota SOFT triggered (${reasons}; ${snapshotLine}).`,
+    "Finish the current micro-task to a clean committable state (commit+push+check off TASKS); do not start a new micro-task; refresh HANDOVER.md; end this reply.",
   ].join("\n");
 }
 
