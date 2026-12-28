@@ -145,7 +145,7 @@ test("cli config 子命令展示生效配置", async () => {
   assert.equal(doc.cacheTtlSeconds, 12);
   assert.equal(doc.thresholds.fiveHour.soft, 75);
   assert.equal(doc.thresholds.weekly.hard, 95);
-  assert.equal(doc.thresholds.monthly.soft, 0);
+  assert.equal(doc.thresholds.monthly.soft, 98.5);
   assert.equal(doc.thresholds.buffer, 8);
 
   const io2 = capture();

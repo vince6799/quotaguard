@@ -14,7 +14,7 @@ test("默认阈值与计划一致", () => {
   assert.deepEqual(th, {
     fiveHour: { soft: 75, hard: 85 },
     weekly: { soft: 88, hard: 95 },
-    monthly: { soft: 0, hard: 0 },
+    monthly: { soft: 98.5, hard: 99 },
     buffer: 8,
   });
   assert.equal(DEFAULTS.fiveHour.soft, 75);
@@ -33,7 +33,7 @@ test("QG_* 覆盖阈值，QG_* 优先于 AFP_*，非法值回退默认", () => {
   assert.equal(th.fiveHour.hard, 90);
   assert.equal(th.weekly.soft, 88);
   assert.equal(th.weekly.hard, 95);
-  assert.equal(th.monthly.soft, 0);
+  assert.equal(th.monthly.soft, 98.5);
   assert.equal(th.monthly.hard, 95);
   assert.equal(th.buffer, 10);
 });
@@ -164,18 +164,32 @@ test("无配额快照（普通 API / 无 quota 订阅）→ unlimited 且不展�
   assert.deepEqual(formatDetails(snapshot, r), []);
 });
 
-test("monthly 窗口默认不限制；配置阈值后参与判定与展示", () => {
+test("monthly 窗口默认启用（98.5/99）；设为 0 可关闭，配置阈值参与判定与展示", () => {
   const snapshot = load("monthly-hot.json");
-  const off = evaluate(snapshot, { env: {} });
+  const dflt = evaluate(snapshot, { env: {} });
+  assert.deepEqual(dflt.activeWindows, ["fiveHour", "weekly", "monthly"]);
+  assert.equal(dflt.level, "ok"); // 96% < 98.5%
+  assert.match(formatLine(snapshot, dflt), /mo 96%$/);
+
+  const off = evaluate(snapshot, { env: { QG_MONTHLY_SOFT: "0", QG_MONTHLY_HARD: "0" } });
   assert.deepEqual(off.activeWindows, ["fiveHour", "weekly"]);
   assert.equal(off.level, "ok");
   assert.doesNotMatch(formatLine(snapshot, off), /mo /);
 
-  const on = evaluate(snapshot, { env: { QG_MONTHLY_HARD: "95" } });
+  const on = evaluate(snapshot, { env: { QG_MONTHLY_SOFT: "80", QG_MONTHLY_HARD: "97" } });
   assert.deepEqual(on.activeWindows, ["fiveHour", "weekly", "monthly"]);
-  assert.equal(on.level, "hard");
-  assert.ok(on.reasons.includes("monthly>=hard"));
-  assert.match(formatLine(snapshot, on), /mo 96% \[hard\]$/);
+  assert.equal(on.level, "soft");
+  assert.ok(on.reasons.includes("monthly>=soft"));
+  assert.match(formatLine(snapshot, on), /mo 96% \[soft\]$/);
+
+  // 98.5 <= 98.7 < 99 → soft；99+ → hard
+  const s = load("monthly-hot.json");
+  s.periods.monthly.percent = 98.7;
+  assert.equal(evaluate(s, { env: {} }).level, "soft");
+  s.periods.monthly.percent = 99.2;
+  const h = evaluate(s, { env: {} });
+  assert.equal(h.level, "hard");
+  assert.ok(h.reasons.includes("monthly>=hard"));
 
   // soft=0 / hard=0 同一级别单独关闭：soft 0 时只有 hard 生效
   const onlyHard = evaluate(snapshot, { env: { QG_MONTHLY_SOFT: "0", QG_MONTHLY_HARD: "97" } });

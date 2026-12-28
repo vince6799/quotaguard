@@ -62,13 +62,13 @@ npm test
 
 | 级别 | 5h 窗口（默认） | weekly 窗口（默认） | monthly 窗口（默认） | 动作 |
 | :--- | :--- | :--- | :--- | :--- |
-| soft | ≥ 75% | ≥ 88% | 不限制（`0`） | 完成当前微任务到干净可提交状态，不再开新微任务 |
-| hard | ≥ 85% | ≥ 95% | 不限制（`0`） | 立即停止，写 HANDOVER，结束本轮 |
+| soft | ≥ 75% | ≥ 88% | ≥ 98.5% | 完成当前微任务到干净可提交状态，不再开新微任务 |
+| hard | ≥ 85% | ≥ 95% | ≥ 99% | 立即停止，写 HANDOVER，结束本轮 |
 
 - 环境变量覆盖（每个窗口的 soft / hard **独立**配置，**`0` 表示不限制**）：
   - 5h：`QG_SOFT` / `QG_HARD`
   - weekly：`QG_WEEKLY_SOFT` / `QG_WEEKLY_HARD`
-  - monthly：`QG_MONTHLY_SOFT` / `QG_MONTHLY_HARD`（别名 `QG_MONTH_SOFT` / `QG_MONTH_HARD`；默认 `0/0`，启用示例：`QG_MONTHLY_SOFT=90 QG_MONTHLY_HARD=95`）
+  - monthly：`QG_MONTHLY_SOFT` / `QG_MONTHLY_HARD`（别名 `QG_MONTH_SOFT` / `QG_MONTH_HARD`；默认 `98.5/99`，设为 `0/0` 可关闭）
   - 兼容旧 `AFP_*` 变量名
 - 自适应护栏：`QG_BUFFER`（默认 `8`），当前 5h 百分比 + 缓冲 ≥ hard 时判定为 soft
 - **按限制展示**：只有「快照里存在且配置了非 0 阈值」的窗口才会出现在状态栏（5h / wk / mo）；
@@ -88,7 +88,7 @@ npm test
   "thresholds": {
     "fiveHour": { "soft": 75, "hard": 85 },
     "weekly": { "soft": 88, "hard": 95 },
-    "monthly": { "soft": 0, "hard": 0 }
+    "monthly": { "soft": 98.5, "hard": 99 }
   },
   "limits": { "fiveHour": { "total": 10000 } },
   "models": {
@@ -100,7 +100,7 @@ npm test
 - `thresholds` 中 `0` 表示不限制（该窗口不判定也不展示）；env 优先于配置文件
 - `limits` 覆盖 Provider 返回的窗口总上限（如实际订阅 1w AFP 而 arkcli 返回 2000），会按 `used / 新 total` 重算百分比；env：`QG_5H_TOTAL` / `QG_WEEKLY_TOTAL` / `QG_MONTHLY_TOTAL`（别名 `QG_*_LIMIT`）
 - **按实际模型/Provider 解析配额来源**：qg 会读取 Pi 的 `models.json`（或 env `QG_MODEL_PROVIDER` / `QG_MODEL` / `QG_MODEL_API_KEY`）找到当前模型实际使用的 API Key，并与 `~/.arkcli/config.yaml` 中 profile 的 `api_key`/`available_api_keys` 匹配，使用对应 `arkcli usage plan --profile <name>`；匹配不到时不会误用默认 profile 的额度（报错并隐藏状态栏），可在 `models` 中指定 `profile`（或 `allowDefault: true`）。Pi 适配器会在 `model_select`（切换模型）时自动刷新。
-- monthly 启用示例：`"monthly": { "soft": 90, "hard": 95 }`（也可使用键名 `month`）
+- monthly 默认启用 `98.5/99`；如需关闭可设为 `{ "soft": 0, "hard": 0 }`（也可使用键名 `month`）
 - Provider 可用：`volcengine-agent-plan`（别名 `volcengine`）；新 Provider 可调用 `registerProvider()` 扩展
 - 优先级：env `QG_PROVIDER` > 配置文件 `provider` > 默认 `volcengine-agent-plan`
 - `qg config` 可查看当前生效配置

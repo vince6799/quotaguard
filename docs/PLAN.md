@@ -233,3 +233,8 @@ quotaguard/
 
 - Pi 适配器检测到 `未匹配到任何 arkcli profile` 时自动启动火山 SSO 两段式：Phase 1 `arkcli auth login volc-sso --no-browser`（输出 authorize_url 后退出），通过 widget/notify 展示 URL，`ctx.ui.input` 收集 base64 授权码，Phase 2 `arkcli auth login --no-browser --code <code>` 完成登录并自动重新查询配额；每个 provider/model 每会话只尝试一次（`QG_AUTO_SSO=0` 可关闭），`model_select` 时重置。
 - 实测：完成 medium 账号（`2136897171`）SSO 后，arkcli profile `agent-plan_cn-beijing_personal` 为 `plan_tier: medium`，key 末尾 `d022` 与 Pi provider `agent-plan-mid` 匹配，`qg check --format line` → `QG 5h 33% (3312/10000) · wk 9%`，exit 0。
+
+### 补充变更（monthly 默认启用，soft 98.5% / hard 99%）
+
+- monthly 窗口默认阈值从 `0/0（关闭）` 调整为 `soft 98.5% / hard 99%`，默认展示 `mo X%` 并参与退出码判定（0=ok/2=soft/3=hard）；仍可通过 `QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（或别名 `QG_MONTH_SOFT/QG_MONTH_HARD`、config `thresholds.monthly`/`month`）覆盖，设为 `0/0` 关闭该窗口。
+- 同步更新 README、AGENT_RULES 模板、Claude/Codex 规则片段、CLI help 示例与测试（新增 98.7%→soft、99.2%→hard 边界用例）；`npm test` 71/71 通过。

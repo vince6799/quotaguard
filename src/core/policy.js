@@ -4,7 +4,8 @@
  * 只有「存在且配置了限制」的窗口才参与判定与展示：
  * - 每个窗口的 soft / hard 可独立配置；值为 0 表示不限制（该级别关闭；
  *   soft=0 且 hard=0 表示该窗口整体无限制 → 不参与展示与判定）。
- * - 默认：5h soft 75 / hard 85；weekly soft 88 / hard 95；monthly 0 / 0（默认不限）。
+ * - 默认：5h soft 75 / hard 85；weekly soft 88 / hard 95；monthly soft 98.5 / hard 99。
+ *   （任一级别/窗口设为 0 即关闭该限制/窗口）
  *
  * 环境变量覆盖（兼容旧 AFP_* 变量名，QG_* 优先）：
  *   QG_SOFT / QG_HARD / QG_WEEKLY_SOFT / QG_WEEKLY_HARD /
@@ -17,7 +18,7 @@ import { EXIT_CODE, LEVEL } from "./schema.js";
 export const DEFAULTS = Object.freeze({
   fiveHour: { soft: 75, hard: 85 },
   weekly: { soft: 88, hard: 95 },
-  monthly: { soft: 0, hard: 0 },
+  monthly: { soft: 98.5, hard: 99 },
   buffer: 8,
 });
 

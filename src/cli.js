@@ -44,7 +44,7 @@ const HELP = `quotaguard (qg) v${PKG.version}
   QG_MODEL_PROVIDER / QG_MODEL / QG_MODEL_API_KEY / QG_MODEL_BASE_URL / QG_PI_MODELS / QG_ARKCLI_CONFIG
   （兼容 AFP_* 旧变量名；阈值/limits 中 0 表示不限制；limits 覆盖 Provider 返回的窗口上限）
   配置文件：~/.config/quotaguard/config.json
-    {"provider":"volcengine","cacheTtlSeconds":30,"thresholds":{"fiveHour":{"soft":75,"hard":85},"weekly":{"soft":88,"hard":95},"monthly":{"soft":0,"hard":0}}}
+    {"provider":"volcengine","cacheTtlSeconds":30,"thresholds":{"fiveHour":{"soft":75,"hard":85},"weekly":{"soft":88,"hard":95},"monthly":{"soft":98.5,"hard":99}}}
 `;
 
 function parseArgs(argv) {
