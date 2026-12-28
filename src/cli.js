@@ -9,7 +9,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXIT_CODE, LEVEL } from "./core/schema.js";
-import { evaluate, formatDetails, formatLine } from "./core/policy.js";
+import { evaluate, formatDetails, formatLine, resolveThresholds } from "./core/policy.js";
+import { cachedQuery } from "./core/cache.js";
+import { configPath, loadConfig, resolveCacheTtlMs, resolveProviderId } from "./core/config.js";
 import { REPO_ROOT, TEMPLATES_DIR, writeHandover } from "./core/handover.js";
 import { getProvider, listProviders } from "./providers/interface.js";
 
@@ -26,13 +28,15 @@ const HELP = `quotaguard (qg) v${PKG.version}
       --stdout            只打印不写文件
       --done <text> --next <text> --in-progress <text> --notes <text>
   qg providers [--format line|json]        列出可用 Provider
+  qg config [--format line|json]           展示生效的 Provider/缓存/阈值配置
   qg init-rules [--dir <dir>] [--force]    写入 AGENT_RULES.md / HANDOVER.md 模板
   qg --version | -v
   qg --help | -h
 
 环境变量:
-  QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME
+  QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME / QG_CACHE_TTL / QG_CONFIG
   QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_BUFFER（兼容 AFP_* 旧变量名）
+  配置文件：~/.config/quotaguard/config.json（{"provider":"volcengine","cacheTtlSeconds":30}）
 `;
 
 function parseArgs(argv) {
@@ -94,11 +98,31 @@ export async function main(argv, io = {}) {
 
   const runQuery = async () => {
     if (io.query) return io.query({ env });
-    const provider = getProvider(env.QG_PROVIDER ?? env.AFP_PROVIDER);
-    return provider.query({ env });
+    const provider = getProvider(resolveProviderId(env));
+    return cachedQuery(provider, { env, ttlMs: resolveCacheTtlMs(env), queryOpts: { env } });
   };
 
   switch (cmd) {
+    case "config": {
+      const file = configPath(env);
+      const cfg = loadConfig(env);
+      const data = {
+        configFile: file,
+        provider: resolveProviderId(env) ?? "volcengine-agent-plan",
+        cacheTtlSeconds: Math.floor(resolveCacheTtlMs(env) / 1000),
+        thresholds: resolveThresholds(env),
+      };
+      if (flags.format === "json") writeOut(stdout, JSON.stringify(data, null, 2));
+      else {
+        writeOut(stdout, `config: ${data.configFile}`);
+        writeOut(stdout, `provider: ${data.provider}`);
+        writeOut(stdout, `cacheTtlSeconds: ${data.cacheTtlSeconds}`);
+        writeOut(stdout, `thresholds: soft=${data.thresholds.soft} hard=${data.thresholds.hard} weeklySoft=${data.thresholds.weeklySoft} weeklyHard=${data.thresholds.weeklyHard} buffer=${data.thresholds.buffer}`);
+        if (!fs.existsSync(file)) writeOut(stdout, "（配置文件不存在，使用默认值与 env）");
+      }
+      return EXIT_CODE.OK;
+    }
+
     case "providers": {
       const list = listProviders();
       if (flags.format === "json") writeOut(stdout, JSON.stringify(list, null, 2));

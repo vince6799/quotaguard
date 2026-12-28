@@ -153,3 +153,23 @@ quotaguard/
 ### Phase 5：预留多订阅扩展能力（后续演进）
 - **Provider 注册表**：支持通过 `~/.config/quotaguard/config.json` 切换 `provider: "volcengine" | "anthropic" | "openai"` 或同时展示多个订阅。
 - **降级与缓存**：为网络抖动/API 限流增加本地短缓存（如 30s TTL），避免多个 Agent 窗口同时打开时重复请求上游接口。
+
+---
+
+## 六、 实施记录（2026-12-28）
+
+按 Phase 0 → Phase 5 完成首版交付，`npm test` 全部通过（无网络 / 无 arkcli 依赖，使用 mock fixture）：
+
+| Phase | 状态 | 产物 |
+| :--- | :--- | :--- |
+| Phase 0 仓库初始化 | ✅ | `git init -b main`、`origin`→ GitHub、`.gitignore`、`LICENSE`（MIT）、`README.md` |
+| Phase 1 Core + Volcengine Provider | ✅ | `src/core/{schema,policy,handover}.js`、`src/providers/{interface,volcengine}.js`、`src/cli.js`、`bin/qg.js`、`test/{policy,volcengine,cli}.test.js` |
+| Phase 2 Pi 适配器 | ✅ | `adapters/pi/quotaguard.ts`（调用 `qg check --format json`，保留 4 事件 + 8s 节流 + 60s 定时 + `/qg`） |
+| Phase 3 Claude Code / Codex 适配 | ✅ | `adapters/claude/statusline.sh`、`adapters/claude/hooks/qg-gate.cjs`、`rules-snippet.md`、`adapters/codex/{agents-snippet.md,qg-check.sh}`、`test/adapters.test.js` |
+| Phase 4 统一安装脚本 | ✅ | `scripts/install.sh`（自动检测 / `--target` / `--symlink` / `--project` / `--with-rules` / `--merge-settings` / `--uninstall`）、`test/install.test.js` |
+| Phase 5 多订阅扩展 | ✅（部分） | `src/core/config.js`（`~/.config/quotaguard/config.json`）、`src/core/cache.js`（30s TTL 缓存，`QG_CACHE_TTL` 可关）、`qg config` 命令、`test/config-cache.test.js`；新 Provider 通过 `registerProvider()` 扩展 |
+
+说明：
+- 语言选型采用**零依赖 ESM JavaScript（Node 20+）**，无需构建步骤（符合计划中「单一零依赖脚本构建」选项）。
+- 自适应护栏默认 `buffer=8`；在默认阈值 75/85 下它不会单独触发（5h 已在 soft 区间），仅在自定义阈值（如 `QG_SOFT=80 QG_HARD=85`）或缓冲调大时生效——与 `passwdCask/docs/AGENT_RULES.md:39` 语义一致。
+- 未完成（后续）：真实多 Provider（anthropic/openai/cursor）实现、同步发布到 npm。
