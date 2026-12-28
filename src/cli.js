@@ -299,6 +299,8 @@ export async function main(argv, io = {}) {
           profile: ctx.profile,
           matchedProfile: ctx.matchedProfile,
           unmatched: ctx.unmatched,
+          missingApiKey: ctx.missingApiKey,
+          unmatchedReason: ctx.unmatchedReason,
         },
       };
       if (flags.format === "json") writeOut(stdout, JSON.stringify(data, null, 2));
@@ -313,11 +315,22 @@ export async function main(argv, io = {}) {
           `limits: 5h=${lim.fiveHour ?? "(provider)"} weekly=${lim.weekly ?? "(provider)"} monthly=${lim.monthly ?? "(provider)"}`,
         );
         if (ctx.providerName) {
+          const suffix = ctx.apiKey ? ` key=…${ctx.apiKey.slice(-4)}` : " key=(missing)";
+          const reason = ctx.unmatched
+            ? ctx.missingApiKey
+              ? " (API Key 缺失，不回退默认 profile)"
+              : " (API Key 未匹配任何 arkcli profile，查询会报错；可配置 models 映射/allowDefault)"
+            : "";
           writeOut(
             stdout,
             `modelContext: provider=${ctx.providerName} model=${ctx.modelId ?? "?"} profile=${ctx.profile ?? "(unmatched)"}${
               ctx.matchedProfile ? ` tier=${ctx.matchedProfile.planTier ?? "?"}` : ""
-            }`,
+            }${suffix}${reason}`,
+          );
+        } else {
+          writeOut(
+            stdout,
+            "modelContext: (未检测到当前模型：未设置 QG_MODEL_PROVIDER/PI_PROVIDER；在 Pi 中运行或手动指定后生效，否则使用 arkcli 默认 profile)",
           );
         }
         if (!fs.existsSync(file)) writeOut(stdout, "（配置文件不存在，使用默认值与 env）");

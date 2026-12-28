@@ -158,7 +158,7 @@ qg update                     # 更新代码并按 install.json 重装适配器
   5. 对 `volcengine-agent-plan`：若存在 providerName 但无法解析 API Key（`missingApiKey`）或 API Key 未匹配到任何 profile，且映射未配置 `profile` 也未配置 `allowDefault: true`，CLI 会报错并隐藏状态栏（不会回退默认 profile 误用其他订阅的额度）；设置为 `allowDefault: true` 可使用默认 profile
   6. 无 providerName（未识别当前模型）时使用 arkcli 默认 profile
 - 其他 env：`QG_PROVIDER`、`QG_ARKCLI_BIN` / `ARKCLI_BIN`、`QG_CALLER_NAME`（默认 `quotaguard`，兼容 `AFP_CALLER_NAME`）、`QG_CACHE_DIR`、`QG_CACHE_TTL`、`QG_CONFIG`、`QG_PI_MODELS`、`QG_ARKCLI_CONFIG`
-- `qg config` 展示：配置路径、生效 provider、cacheTtlSeconds、阈值（含 buffer）、limits、模型上下文（provider/model/profile/unmatched/apiKey 后 4 位）；`--format json` 输出结构化结果
+- `qg config` 展示：配置路径、生效 provider、cacheTtlSeconds、阈值（含 buffer）、limits、模型上下文（provider/model/profile/tier/unmatched/API Key 后 4 位及未匹配原因）；在 Pi 外无 `PI_PROVIDER`/`QG_MODEL_PROVIDER` 时仍会输出一行提示（使用 arkcli 默认 profile）；`--format json` 输出结构化结果（含 `missingApiKey`/`unmatchedReason`）
 
 ### Volcengine Provider 查询命令
 
