@@ -233,6 +233,20 @@ export default function (pi: ExtensionAPI) {
 		return process.env.QG_AUTO_SSO !== "0";
 	}
 
+	// 注意：Pi 的 pi.exec 不支持 env 选项（spawn 不传 env，子进程继承宿主 process.env）；
+	// 需要注入环境变量时用 env 命令包装参数（与旧 afp-status.ts 做法一致）。
+	async function execWithEnv(
+		cmd: string,
+		preArgs: string[],
+		args: string[],
+		envExtra: Record<string, string>,
+		timeout: number,
+	): Promise<{ code: number; stdout: string; stderr: string }> {
+		const pairs = Object.entries(envExtra).map(([k, v]) => `${k}=${v}`);
+		const res = await pi.exec("env", [...pairs, cmd, ...preArgs, ...args], { timeout });
+		return { code: res.code, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
+	}
+
 	async function startAutoSso(ctx: ExtensionContext, dedupeKey: string): Promise<void> {
 		if (ssoInFlight) {
 			pendingSsoKey = dedupeKey;
@@ -245,10 +259,13 @@ export default function (pi: ExtensionAPI) {
 				lastRendered = null;
 			}
 			// Phase 1: 启动火山 SSO（无浏览器两段式，打印 authorize_url 后退出）
-			const phase1 = await pi.exec("arkcli", ["auth", "login", "volc-sso", "--no-browser"], {
-				timeout: 30_000,
-				env: { ...process.env, ARKCLI_NO_UPDATE_NOTIFIER: "1" },
-			});
+			const phase1 = await execWithEnv(
+				"arkcli",
+				[],
+				["auth", "login", "volc-sso", "--no-browser"],
+				{ ARKCLI_NO_UPDATE_NOTIFIER: "1" },
+				30_000,
+			);
 			const data = extractJsonObject(phase1.stdout ?? "");
 			const url = data?.authorize_url ? String(data.authorize_url) : "";
 			if (phase1.code !== 0 || !url) {
@@ -289,10 +306,13 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			// Phase 2: 提交授权码完成登录
-			const phase2 = await pi.exec("arkcli", ["auth", "login", "--no-browser", "--code", code], {
-				timeout: 30_000,
-				env: { ...process.env, ARKCLI_NO_UPDATE_NOTIFIER: "1" },
-			});
+			const phase2 = await execWithEnv(
+				"arkcli",
+				[],
+				["auth", "login", "--no-browser", "--code", code],
+				{ ARKCLI_NO_UPDATE_NOTIFIER: "1" },
+				30_000,
+			);
 			if (ctx.hasUI && typeof (ctx.ui as any).setWidget === "function") {
 				(ctx.ui as any).setWidget("quotaguard-sso", undefined);
 			}
@@ -399,10 +419,13 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const { cmd, preArgs } = await resolveQgCommand();
 			const modelEnv = await modelContextEnv(ctx);
-			const res = await pi.exec(cmd, [...preArgs, ...QG_ARGS], {
-				timeout: EXEC_TIMEOUT_MS,
-				env: { ...process.env, QG_CALLER_NAME: "pi", ...modelEnv },
-			});
+			const res = await execWithEnv(
+				cmd,
+				preArgs,
+				QG_ARGS,
+				{ QG_CALLER_NAME: "pi", ...modelEnv },
+				EXEC_TIMEOUT_MS,
+			);
 			if (gen !== refreshGeneration) {
 				// 查询期间模型/Provider 已切换：丢弃旧结果，结束后按最新模型重新查询
 				schedulePending = true;
