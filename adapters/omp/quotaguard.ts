@@ -252,6 +252,34 @@ export default function (pi: ExtensionAPI) {
 		return { code: res.code, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
 	}
 
+	// QG_SSO_OPEN=auto|1 opens the SSO URL in the system browser; default/copy keeps the current copy-link mode.
+	function shouldAutoOpenSso(): boolean {
+		const v = String(process.env.QG_SSO_OPEN ?? "copy").trim().toLowerCase();
+		return v === "1" || v === "true" || v === "auto" || v === "open";
+	}
+
+	async function openSsoUrl(url: string): Promise<boolean> {
+		const candidates: Array<[string, string[]]> =
+			process.platform === "darwin"
+				? [["open", [url]]]
+				: process.platform === "win32"
+					? [["cmd.exe", ["/c", "start", "", url]]]
+					: [
+							["xdg-open", [url]],
+							["gio", ["open", url]],
+							["wslview", [url]],
+						];
+		for (const [cmd, args] of candidates) {
+			try {
+				const res = await pi.exec(cmd, args, { timeout: 10_000 });
+				if (res.code === 0) return true;
+			} catch {
+				/* try next opener */
+			}
+		}
+		return false;
+	}
+
 	async function startAutoSso(ctx: ExtensionContext, dedupeKey: string): Promise<void> {
 		if (ssoInFlight) {
 			pendingSsoKey = dedupeKey;
@@ -284,10 +312,24 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
+			let opened = false;
+			if (shouldAutoOpenSso()) {
+				opened = await openSsoUrl(url);
+				if (ctx.hasUI) {
+					ctx.ui.notify(
+						opened
+							? `quotaguard: opened SSO URL in browser for ${providerLabel}.`
+							: `quotaguard: could not open browser automatically for ${providerLabel}; open the link manually.`,
+						opened ? "info" : "warning",
+					);
+				}
+			}
 			const instructions = [
 				`quotaguard: ${providerLabel} is not authenticated (API key does not match any arkcli profile); Volcengine SSO login has been started automatically.`,
 				`Target: provider "${providerName}"${modelId ? ` · model "${modelId}"` : ""}`,
-				"1) Open the following URL in any browser to complete SSO:",
+				opened
+					? "Browser opened automatically; if it did not open, use this URL:"
+					: "1) Open the following URL in any browser to complete SSO (or set QG_SSO_OPEN=auto to open automatically):",
 				url,
 				"2) Copy the base64 authorization code shown on the page and paste it into the next input prompt.",
 			];
