@@ -71,6 +71,7 @@
           <h3>Auto SSO</h3>
           <p>Switch to an unauthenticated provider in Pi and the extension shows the Volcengine SSO link directly, then requeries after login.</p>
         </div>
+      <div class="card"><h3>Provider detection</h3><p><code>qg config</code> reports <code>detectedProvider</code> from layered signals: runtime model context, base URL patterns and local credential stores (arkcli, Claude Code, Codex, Gemini/gcloud ADC). See <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>.</p></div>
       <div class="card"><h3>Roadmap: more providers</h3><p>Planned on the same provider contract: <code>claude-subscription</code> (Claude Code Pro/Max, 5h + weekly), <code>codex-subscription</code> (ChatGPT Codex, 5h + weekly), <code>google-ai-subscription</code> (Google AI / Gemini Code Assist). See <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>.</p></div>
 </div>
     </div>
@@ -145,7 +146,7 @@ qg update                 # update code + reinstall adapters</pre>
       <div class="grid">
         <div class="card">
           <h3>Commands</h3>
-          <p><code>status</code>, <code>check</code>, <code>thresholds</code>, <code>handover</code>, <code>providers</code>, <code>config</code>, <code>init-rules</code>, <code>update</code>.</p>
+          <p><code>status</code>, <code>check</code>, <code>thresholds</code>, <code>handover</code>, <code>providers</code>, <code>config</code> (with <code>detectedProvider</code>), <code>init-rules</code>, <code>update</code>.</p>
         </div>
         <div class="card">
           <h3>Config</h3>

@@ -23,7 +23,7 @@ AI 订阅配额守卫（Quota Guard）：统一查看 Agent Plan 等订阅的多
 | `codex-subscription` | OpenAI Codex（ChatGPT Plus / Pro） | 5h + weekly | Codex 本地会话 rate_limits 快照，或账号用量接口 |
 | `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | Gemini CLI / Code Assist 的配额窗口（映射到 5h/weekly/monthly） | Gemini CLI / Code Assist 认证 + 配额接口 |
 
-Provider 通过 `registerProvider()` 插拔（`{ id, label, query({ env, profile }) -> QuotaSnapshot }`）。契约、认证/模型上下文规则与实现清单见 [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md)。
+Provider 通过 `registerProvider()` 插拔（`{ id, label, query({ env, profile }) -> QuotaSnapshot }`）。契约、分层识别（baseUrl + 本地凭据/认证存储）、认证/模型上下文规则与实现清单见 [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md)。`qg config` 已支持输出 `detectedProvider` 行与 JSON 字段：读取本地凭据存储 `~/.arkcli/config.yaml`、`~/.claude/.credentials.json` / `~/.claude.json`、`~/.codex/auth.json` / `config.toml`、`~/.gemini/oauth_creds.json` / `settings.json` 与 gcloud ADC，结合 baseUrl 模式识别订阅。
 
 ## 快速开始
 
@@ -173,7 +173,7 @@ qg update                     # 更新代码并按 install.json 重装适配器
   5. 对 `volcengine-agent-plan`：若存在 providerName 但无法解析 API Key（`missingApiKey`）或 API Key 未匹配到任何 profile，且映射未配置 `profile` 也未配置 `allowDefault: true`，CLI 会报错并隐藏状态栏（不会回退默认 profile 误用其他订阅的额度）；设置为 `allowDefault: true` 可使用默认 profile
   6. 无 providerName（未识别当前模型）时使用 arkcli 默认 profile
 - 其他 env：`QG_PROVIDER`、`QG_ARKCLI_BIN` / `ARKCLI_BIN`、`QG_CALLER_NAME`（默认 `quotaguard`，兼容 `AFP_CALLER_NAME`）、`QG_CACHE_DIR`、`QG_CACHE_TTL`、`QG_CONFIG`、`QG_PI_MODELS`、`QG_ARKCLI_CONFIG`
-- `qg config` 展示：配置路径、生效 provider、cacheTtlSeconds、阈值（含 buffer）、limits、模型上下文（provider/model/profile/tier/unmatched/API Key 后 4 位及未匹配原因）；在 Pi 外无 `PI_PROVIDER`/`QG_MODEL_PROVIDER` 时仍会输出一行提示（使用 arkcli 默认 profile）；`--format json` 输出结构化结果（含 `missingApiKey`/`unmatchedReason`）
+- `qg config` 展示：配置路径、生效 provider、cacheTtlSeconds、阈值（含 buffer）、limits、模型上下文（provider/model/profile/tier/unmatched/API Key 后 4 位及未匹配原因）以及 `detectedProvider`（来自本地凭据存储的 provider/family/subscription/confidence/auth source，见 `docs/PROVIDERS.md`）；在 Pi 外无 `PI_PROVIDER`/`QG_MODEL_PROVIDER` 时仍会输出一行提示（使用 arkcli 默认 profile）；`--format json` 输出结构化结果（含 `missingApiKey`/`unmatchedReason` 与 `detectedProvider`）
 
 ### Volcengine Provider 查询命令
 
@@ -407,7 +407,8 @@ src/core/schema.js           # 数据结构、退出码常量、periods 解析
 src/core/policy.js           # 阈值解析/判定、自适应护栏、状态行与明细格式
 src/core/config.js           # 配置文件读取/无损写入、provider/cache 配置解析
 src/core/limits.js           # limits env/配置覆盖与百分比重算
-src/core/model-context.js    # Pi models.json / arkcli profile / models 映射解析
+src/core/model-context.js    # Pi/omp 模型配置（models.json / models.yml）、arkcli profile 与 models 映射解析
+src/core/credential-detect.js# 本地凭据存储识别（Claude/Codex/Gemini/arkcli）+ baseUrl 分类
 src/core/cache.js            # 上游查询短缓存
 src/core/handover.js         # HANDOVER.md 模板合并与 git 摘要
 src/core/update.js           # qg update：git pull / npm 重装 + 按 install.json 重装适配器

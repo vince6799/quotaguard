@@ -71,6 +71,7 @@
           <h3>自动 SSO</h3>
           <p>在 Pi 切换到未认证 provider 时直接给出火山 SSO 认证链接，完成登录后自动重新查询配额。</p>
         </div>
+      <div class="card"><h3>Provider 识别</h3><p><code>qg config</code> 输出 <code>detectedProvider</code>，按运行时模型上下文、baseUrl 模式与本地凭据存储（arkcli、Claude Code、Codex、Gemini/gcloud ADC）分层识别。详见 <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>。</p></div>
       <div class="card"><h3>路线图：更多 Provider</h3><p>计划沿用同一 Provider 契约支持：<code>claude-subscription</code>（Claude Code Pro/Max，5h + weekly）、<code>codex-subscription</code>（ChatGPT Codex，5h + weekly）、<code>google-ai-subscription</code>（Google AI / Gemini Code Assist）。详见 <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>。</p></div>
 </div>
     </div>
@@ -145,7 +146,7 @@ qg update                 # 更新代码并重装适配器</pre>
       <div class="grid">
         <div class="card">
           <h3>命令</h3>
-          <p><code>status</code>、<code>check</code>、<code>thresholds</code>、<code>handover</code>、<code>providers</code>、<code>config</code>、<code>init-rules</code>、<code>update</code>。</p>
+          <p><code>status</code>、<code>check</code>、<code>thresholds</code>、<code>handover</code>、<code>providers</code>、<code>config</code>（含 <code>detectedProvider</code>）、<code>init-rules</code>、<code>update</code>。</p>
         </div>
         <div class="card">
           <h3>配置文件</h3>

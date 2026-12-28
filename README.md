@@ -21,7 +21,7 @@ Currently built in: `volcengine-agent-plan` (aliases `volcengine`). Future provi
 | `codex-subscription` | OpenAI Codex (ChatGPT Plus / Pro) | 5h + weekly | Codex local session rate-limit snapshots or account usage endpoint |
 | `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | quota windows from Gemini CLI / Code Assist (mapped to 5h/weekly/monthly) | Gemini CLI / Code Assist auth + quota endpoint |
 
-Providers are pluggable via `registerProvider()` (`{ id, label, query({ env, profile }) -> QuotaSnapshot }`). See [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md) for the contract, auth/model-context rules and implementation checklist.
+Providers are pluggable via `registerProvider()` (`{ id, label, query({ env, profile }) -> QuotaSnapshot }`). See [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md) for the contract, layered provider/subscription identification (baseUrl + local credential stores), auth/model-context rules and implementation checklist. `qg config` already reports a `detectedProvider` line (and JSON field) using local credential stores: `~/.arkcli/config.yaml`, `~/.claude/.credentials.json` / `~/.claude.json`, `~/.codex/auth.json` / `config.toml`, `~/.gemini/oauth_creds.json` / `settings.json` and gcloud ADC.
 
 ## Quick start
 
@@ -170,7 +170,7 @@ Config file: `$QG_CONFIG` or `${XDG_CONFIG_HOME:-~/.config}/quotaguard/config.js
   5. For `volcengine-agent-plan`: if providerName exists but the API key cannot be resolved (`missingApiKey`) or matches no profile, and the mapping has neither `profile` nor `allowDefault: true`, the CLI errors and hides the status bar (it never falls back to the default profile and shows another subscription's quota); set `allowDefault: true` to use the default profile
   6. Without providerName (active model unknown), the arkcli default profile is used
 - Other env: `QG_PROVIDER`, `QG_ARKCLI_BIN` / `ARKCLI_BIN`, `QG_CALLER_NAME` (default `quotaguard`, legacy `AFP_CALLER_NAME`), `QG_CACHE_DIR`, `QG_CACHE_TTL`, `QG_CONFIG`, `QG_PI_MODELS`, `QG_ARKCLI_CONFIG`
-- `qg config` shows: config path, effective provider, cacheTtlSeconds, thresholds (with buffer), limits, model context (provider/model/profile/tier/unmatched/last 4 chars of API key and unmatched reason); outside Pi without `PI_PROVIDER`/`QG_MODEL_PROVIDER` it still prints a hint line (uses the arkcli default profile); `--format json` outputs structured data (including `missingApiKey`/`unmatchedReason`)
+- `qg config` shows: config path, effective provider, cacheTtlSeconds, thresholds (with buffer), limits, model context (provider/model/profile/tier/unmatched/last 4 chars of API key and unmatched reason) and `detectedProvider` (provider/family/subscription/confidence/auth source from local credential stores; see `docs/PROVIDERS.md`); outside Pi without `PI_PROVIDER`/`QG_MODEL_PROVIDER` it still prints a hint line (uses the arkcli default profile); `--format json` outputs structured data (including `missingApiKey`/`unmatchedReason` and `detectedProvider`)
 
 ### Volcengine provider query command
 
@@ -404,7 +404,8 @@ src/core/schema.js           # data structures, exit code constants, periods par
 src/core/policy.js           # threshold resolution/evaluation, adaptive guardrail, line/details formatting
 src/core/config.js           # config read/lossless write, provider/cache config resolution
 src/core/limits.js           # limits env/config overrides and percent recomputation
-src/core/model-context.js    # Pi models.json / arkcli profile / models mapping resolution
+src/core/model-context.js    # Pi/omp model config (models.json / models.yml), arkcli profile and models mapping resolution
+src/core/credential-detect.js# local credential-store detection (Claude/Codex/Gemini/arkcli) + baseUrl classification
 src/core/cache.js            # short-lived upstream query cache
 src/core/handover.js         # HANDOVER.md template merge and git summary
 src/core/update.js           # qg update: git pull / npm reinstall + adapter reinstall from install.json
