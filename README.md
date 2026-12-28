@@ -214,6 +214,7 @@ Behavior in each agent after installation:
 
 - **Pi**: `~/.pi/agent/extensions/quotaguard.ts` (global) or project `.pi/extensions/quotaguard.ts`
   - Extension command `/qg`: force refresh and show quota details
+  - Extension command `/qg-sso`: restart the Volcengine SSO login for the active provider (use after a wrong/expired authorization code); a failed or abandoned SSO also allows the automatic prompt to trigger again on the next refresh
   - Footer status key `qg`: `QG 5h X% (used/total) · wk Y% [soft|hard]`, only limited windows; cleared when there are no quota limits
   - Refresh triggers: `session_start`, `turn_end`, `agent_settled`, `tool_execution_end` (8s throttle), every 60s, and `model_select` (clears old display, then refreshes for the new model)
   - Queries via `qg check --format json` and passes the current `ctx.model.provider/id` and the `auth.apiKey`/`auth.baseUrl` resolved by `modelRegistry.getProviderAuth()` to qg via `QG_MODEL_*`; if a query is in flight during a model/provider switch, the refresh is queued and re-run with the new model (stale results discarded)

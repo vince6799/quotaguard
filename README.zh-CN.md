@@ -217,6 +217,7 @@ qg thresholds reset mo                         # 仅删除某个窗口的 thresh
 
 - **Pi**：`~/.pi/agent/extensions/quotaguard.ts`（global）或项目 `.pi/extensions/quotaguard.ts`
   - 扩展命令 `/qg`：强制刷新并展示配额明细
+  - 扩展命令 `/qg-sso`：为当前 provider 重新发起火山 SSO 登录（授权码粘贴错误/过期时使用）；SSO 失败或未输入授权码后，下次刷新也会重新触发自动提示
   - footer 状态键 `qg`：`QG 5h X% (used/total) · wk Y% [soft|hard]`，只展示有限制的窗口；无配额限制时清除显示
   - 刷新时机：`session_start`、`turn_end`、`agent_settled`、`tool_execution_end`（8s 节流）、每 60s，以及 `model_select`（先清旧显示再按新模型刷新）
   - 通过 `qg check --format json` 取数，并把当前 `ctx.model.provider/id` 与 `modelRegistry.getProviderAuth()` 解析出的 `auth.apiKey`/`auth.baseUrl` 以 `QG_MODEL_*` 传给 qg；切换模型/Provider 时若正在查询会排队并用新模型重新查询（丢弃旧结果）

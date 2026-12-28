@@ -395,7 +395,8 @@ export default function (pi: ExtensionAPI) {
 						"warning",
 					);
 				}
-				lastError = `SSO pending for ${providerName} (open the link to authenticate)`;
+				lastError = `SSO pending for ${providerName} (run /qg-sso to restart)`;
+				ssoAttempted.delete(dedupeKey);
 				return;
 			}
 
@@ -412,8 +413,15 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (phase2.code !== 0) {
 				const msg = (phase2.stderr || phase2.stdout || `arkcli auth login exit ${phase2.code}`).slice(0, 300);
-				if (ctx.hasUI) ctx.ui.notify(`quotaguard SSO login failed for ${providerLabel}: ${msg}`, "error");
-				lastError = `SSO login failed for ${providerName}: ${msg}`;
+				if (ctx.hasUI) {
+					ctx.ui.notify(
+						`quotaguard SSO login failed for ${providerLabel}: ${msg}\nRun /qg-sso to restart SSO and re-enter the authorization code.`,
+						"error",
+					);
+				}
+				lastError = `SSO login failed for ${providerName} (run /qg-sso to retry)`;
+				// allow the automatic path to trigger again on the next refresh/model switch
+				ssoAttempted.delete(dedupeKey);
 				return;
 			}
 			if (ctx.hasUI) ctx.ui.notify(`quotaguard: SSO login succeeded for ${providerName}, re-checking quota…`, "info");
@@ -619,6 +627,23 @@ export default function (pi: ExtensionAPI) {
 			/* ignore */
 		}
 		lastRendered = null;
+	});
+
+	pi.registerCommand("qg-sso", {
+		description: "Restart Volcengine SSO login (re-enter the authorization code) for the active provider",
+		handler: async (_args, ctx) => {
+			const m: any = (ctx as any).model;
+			const key = modelDedupeKey(ctx);
+			ssoAttempted.delete(key);
+			ssoAttempted.add(key); // keep marked so the automatic path does not double-trigger
+			if (ctx.hasUI && typeof (ctx.ui as any).setWidget === "function") (ctx.ui as any).setWidget("quotaguard-sso", undefined);
+			lastError = null;
+			await startAutoSso(ctx, key);
+			if (ctx.hasUI) {
+				const label = m?.provider ? `provider "${m.provider}"` : "the active provider";
+				ctx.ui.notify(`quotaguard: SSO restart requested for ${label}.`, "info");
+			}
+		},
 	});
 
 	pi.registerCommand("qg", {
