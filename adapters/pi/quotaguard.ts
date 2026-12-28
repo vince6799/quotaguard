@@ -230,8 +230,12 @@ export default function (pi: ExtensionAPI) {
 		return null;
 	}
 
-	function shouldAutoSso(): boolean {
-		return process.env.QG_AUTO_SSO !== "0";
+	// QG_AUTO_SSO: 0 = manual copy only; 1 = auto-open with manual fallback; auto/unset = ask each time (1 auto / 2 manual).
+	function ssoMode(): "auto" | "open" | "copy" {
+		const v = String(process.env.QG_AUTO_SSO ?? "auto").trim().toLowerCase();
+		if (v === "0" || v === "false" || v === "no" || v === "off" || v === "copy" || v === "manual") return "copy";
+		if (v === "1" || v === "true" || v === "yes" || v === "on" || v === "open") return "open";
+		return "auto";
 	}
 
 	// 注意：Pi 的 pi.exec 不支持 env 选项（spawn 不传 env，子进程继承宿主 process.env）；
@@ -308,22 +312,28 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
-			// Ask at auth time how to open the SSO link (auto-open browser vs copy/show link).
-			let openMode = shouldAutoOpenSso();
-			const ssoOptions = [
-				"1. Open the SSO URL in browser automatically",
-				"2. Show the SSO URL for manual/copy open (current mode)",
-			];
-			if (ctx.hasUI && typeof (ctx.ui as any).select === "function") {
-				try {
-					const selected = await (ctx.ui as any).select(
-						`quotaguard: SSO authentication needed for ${providerLabel}. How do you want to open the SSO link?`,
-						ssoOptions,
-					);
-					if (selected === undefined || selected === null) openMode = false;
-					else openMode = String(selected).trim().startsWith("1");
-				} catch {
-					/* fall back to env/default mode */
+			const mode = ssoMode();
+			// auto: ask at auth time (1 auto-open / 2 manual copy); 0: copy only; 1: auto-open only.
+			let openMode = mode === "open";
+			if (mode === "auto") {
+				const ssoOptions = [
+					"1. Open the SSO URL in browser automatically (fallback to manual copy if it fails)",
+					"2. Show the SSO URL for manual/copy open (current mode)",
+				];
+				if (ctx.hasUI && typeof (ctx.ui as any).select === "function") {
+					openMode = false;
+					try {
+						const selected = await (ctx.ui as any).select(
+							`quotaguard: SSO authentication needed for ${providerLabel}. How do you want to open the SSO link?`,
+							ssoOptions,
+						);
+						if (selected !== undefined && selected !== null) openMode = String(selected).trim().startsWith("1");
+					} catch {
+						openMode = false;
+					}
+				} else {
+					// non-interactive fallback (legacy QG_SSO_OPEN=auto opt-in; default manual copy)
+					openMode = shouldAutoOpenSso();
 				}
 			}
 			let opened = false;
@@ -333,7 +343,7 @@ export default function (pi: ExtensionAPI) {
 					ctx.ui.notify(
 						opened
 							? `quotaguard: opened SSO URL in browser for ${providerLabel}.`
-							: `quotaguard: could not open browser automatically for ${providerLabel}; open the link manually.`,
+							: `quotaguard: could not open browser automatically for ${providerLabel}; falling back to manual copy mode.`,
 						opened ? "info" : "warning",
 					);
 				}
@@ -458,7 +468,6 @@ export default function (pi: ExtensionAPI) {
 
 	/** 切换模型/Provider 后：未拿到认证信息时直接给出 SSO 认证链接。 */
 	async function maybeStartSsoOnSelect(ctx: ExtensionContext): Promise<void> {
-		if (!shouldAutoSso()) return;
 		const m: any = (ctx as any).model;
 		if (!m?.provider) return;
 		const { apiKey } = await providerAuthInfo(ctx);
@@ -500,7 +509,7 @@ export default function (pi: ExtensionAPI) {
 				const errText = (res.stderr || `qg exit ${res.code}`).trim();
 				lastError = errText.slice(0, 200);
 				// 未认证（实际模型 Key 未匹配到 arkcli profile / arkcli 未登录）→ 直接给出 SSO 认证链接
-				if (res.code === 1 && shouldAutoSso() && needsSsoForError(errText)) {
+				if (res.code === 1 && needsSsoForError(errText)) {
 					const dedupeKey = modelDedupeKey(ctx);
 					const prov = (ctx as any).model?.provider;
 					lastError = `SSO pending for ${prov ?? "active provider"} (open the link to authenticate)`;
