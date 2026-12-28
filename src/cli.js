@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { EXIT_CODE, LEVEL } from "./core/schema.js";
 import { evaluate, formatDetails, formatLine, resolveThresholds } from "./core/policy.js";
 import { cachedQuery } from "./core/cache.js";
-import { configPath, loadConfig, resolveCacheTtlMs, resolveProviderId } from "./core/config.js";
+import { configPath, loadConfig, readRawConfig, resolveCacheTtlMs, resolveProviderId, updateConfig, writeRawConfig } from "./core/config.js";
 import { resolveModelContext } from "./core/model-context.js";
 import { applyLimits, resolveLimits } from "./core/limits.js";
 import { updateQuotaguard } from "./core/update.js";
@@ -33,6 +33,10 @@ const HELP = `quotaguard (qg) v${PKG.version}
       --done <text> --next <text> --in-progress <text> --notes <text>
   qg providers [--format line|json]        列出可用 Provider
   qg config [--format line|json]           展示生效的 Provider/缓存/阈值配置
+  qg thresholds                            查看当前生效阈值
+  qg thresholds set <win> <soft> <hard> ...
+                                           设置阈值（win: 5h|weekly|wk|monthly|mo；0 表示不限制）
+  qg thresholds reset [win ...]            恢复默认阈值（可指定窗口；不带参数重置全部）
   qg update [--check]                      更新通过 GitHub 安装的 quotaguard（拉取最新 + 重新安装适配器）
   qg init-rules [--dir <dir>] [--force]    写入 AGENT_RULES.md / HANDOVER.md 模板
   qg --version | -v
@@ -87,6 +91,35 @@ function writeOut(out, text) {
  * @param {{stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream, cwd?: string, env?: Record<string,string|undefined>, query?: Function}} [io]
  * @returns {Promise<number>} exit code
  */
+const THRESHOLD_WINDOWS = {
+  fiveHour: { key: "fiveHour", label: "5h", aliases: ["5h", "fivehour", "five_hour"], envSoft: ["QG_SOFT", "AFP_SOFT"], envHard: ["QG_HARD", "AFP_HARD"], def: { soft: 75, hard: 85 } },
+  weekly: { key: "weekly", label: "wk", aliases: ["wk", "week", "weekly"], envSoft: ["QG_WEEKLY_SOFT", "AFP_WEEKLY_SOFT"], envHard: ["QG_WEEKLY_HARD", "AFP_WEEKLY_HARD"], def: { soft: 88, hard: 95 } },
+  monthly: { key: "monthly", label: "mo", aliases: ["mo", "month", "monthly"], envSoft: ["QG_MONTHLY_SOFT", "QG_MONTH_SOFT", "AFP_MONTHLY_SOFT", "AFP_MONTH_SOFT"], envHard: ["QG_MONTHLY_HARD", "QG_MONTH_HARD", "AFP_MONTHLY_HARD", "AFP_MONTH_HARD"], def: { soft: 98.5, hard: 99 } },
+};
+
+function resolveWindowAlias(name) {
+  const n = String(name).toLowerCase();
+  for (const w of Object.values(THRESHOLD_WINDOWS)) {
+    if (w.aliases.includes(n)) return w;
+  }
+  return null;
+}
+
+function envOverrideNote(env, windows) {
+  const notes = [];
+  for (const w of windows) {
+    for (const k of [...w.envSoft, ...w.envHard]) {
+      if (env?.[k] !== undefined && env[k] !== "") notes.push(k);
+    }
+  }
+  return notes;
+}
+
+function fmtThresholdSummary(th) {
+  const t = (w) => `${w.soft}/${w.hard}${w.soft === 0 && w.hard === 0 ? " (off)" : ""}`;
+  return `thresholds: 5h soft/hard=${t(th.fiveHour)} weekly=${t(th.weekly)} monthly=${t(th.monthly)} buffer=${th.buffer}`;
+}
+
 export async function main(argv, io = {}) {
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
@@ -145,6 +178,89 @@ export async function main(argv, io = {}) {
   };
 
   switch (cmd) {
+    case "thresholds": {
+      const sub = positional[1] ?? "show";
+      if (sub === "show" || sub === "--show") {
+        const cfg = loadConfig(env);
+        const th = resolveThresholds(env, cfg.thresholds);
+        if (flags.format === "json") {
+          writeOut(stdout, JSON.stringify({ thresholds: th, configFile: configPath(env), config: readRawConfig(env).thresholds ?? null }, null, 2));
+        } else {
+          writeOut(stdout, fmtThresholdSummary(th));
+          writeOut(stdout, `config: ${configPath(env)}${readRawConfig(env).thresholds ? "" : "（未配置 thresholds，使用默认值/env）"}`);
+          const notes = envOverrideNote(env, Object.values(THRESHOLD_WINDOWS));
+          if (notes.length) writeOut(stdout, `env 覆盖生效（优先于配置文件）: ${notes.join(", ")}`);
+        }
+        return EXIT_CODE.OK;
+      }
+
+      if (sub === "set") {
+        const rest = positional.slice(2);
+        if (rest.length === 0 || rest.length % 3 !== 0) {
+          writeOut(stderr, "用法: qg thresholds set <win> <soft> <hard> [<win> <soft> <hard> ...]\n  win: 5h|weekly|wk|monthly|mo（0 表示不限制；soft/hard 均为 0 关闭该窗口）");
+          return EXIT_CODE.ERROR;
+        }
+        const updates = [];
+        for (let i = 0; i < rest.length; i += 3) {
+          const w = resolveWindowAlias(rest[i]);
+          if (!w) {
+            writeOut(stderr, `error: unknown window "${rest[i]}"（可用: 5h, weekly/wk, monthly/mo）`);
+            return EXIT_CODE.ERROR;
+          }
+          const soft = Number(rest[i + 1]);
+          const hard = Number(rest[i + 2]);
+          if (!Number.isFinite(soft) || soft < 0 || !Number.isFinite(hard) || hard < 0) {
+            writeOut(stderr, `error: ${w.label} 的 soft/hard 必须是非负数字（0 表示不限制），收到: ${rest[i + 1]} ${rest[i + 2]}`);
+            return EXIT_CODE.ERROR;
+          }
+          updates.push({ w, soft, hard });
+        }
+        const file = updateConfig(env, (doc) => {
+          doc.thresholds = doc.thresholds && typeof doc.thresholds === "object" ? doc.thresholds : {};
+          for (const u of updates) doc.thresholds[u.w.key] = { soft: u.soft, hard: u.hard };
+        });
+        const th = resolveThresholds(env, loadConfig(env).thresholds);
+        writeOut(stdout, `已更新阈值配置: ${file}`);
+        for (const u of updates) {
+          writeOut(stdout, `  ${u.w.label} (${u.w.key}): soft=${u.soft}% hard=${u.hard}%${u.soft === 0 && u.hard === 0 ? " (off)" : ""}`);
+        }
+        writeOut(stdout, fmtThresholdSummary(th));
+        const notes = envOverrideNote(env, updates.map((u) => u.w));
+        if (notes.length) writeOut(stderr, `WARN: env ${notes.join(", ")} 正在覆盖上述窗口的配置文件值（unset 后配置才生效）`);
+        return EXIT_CODE.OK;
+      }
+
+      if (sub === "reset") {
+        const names = positional.slice(2);
+        const targets = [];
+        for (const n of names) {
+          const w = resolveWindowAlias(n);
+          if (!w) {
+            writeOut(stderr, `error: unknown window "${n}"（可用: 5h, weekly/wk, monthly/mo）`);
+            return EXIT_CODE.ERROR;
+          }
+          targets.push(w);
+        }
+        const file = updateConfig(env, (doc) => {
+          if (!names.length) {
+            delete doc.thresholds;
+            return;
+          }
+          if (doc.thresholds && typeof doc.thresholds === "object") {
+            for (const t of targets) delete doc.thresholds[t.key];
+            if (Object.keys(doc.thresholds).length === 0) delete doc.thresholds;
+          }
+        });
+        const th = resolveThresholds(env, loadConfig(env).thresholds);
+        writeOut(stdout, `已恢复默认阈值: ${file}`);
+        writeOut(stdout, fmtThresholdSummary(th));
+        return EXIT_CODE.OK;
+      }
+
+      writeOut(stderr, `unknown subcommand "${sub}"（可用: show | set | reset）`);
+      return EXIT_CODE.ERROR;
+    }
+
     case "update": {
       return updateQuotaguard({
         repoRoot: REPO_ROOT,

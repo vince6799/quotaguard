@@ -238,3 +238,12 @@ quotaguard/
 
 - monthly 窗口默认阈值从 `0/0（关闭）` 调整为 `soft 98.5% / hard 99%`，默认展示 `mo X%` 并参与退出码判定（0=ok/2=soft/3=hard）；仍可通过 `QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（或别名 `QG_MONTH_SOFT/QG_MONTH_HARD`、config `thresholds.monthly`/`month`）覆盖，设为 `0/0` 关闭该窗口。
 - 同步更新 README、AGENT_RULES 模板、Claude/Codex 规则片段、CLI help 示例与测试（新增 98.7%→soft、99.2%→hard 边界用例）；`npm test` 71/71 通过。
+
+### 补充变更（阈值配置命令 qg thresholds）
+
+- 新增 `qg thresholds` 子命令：
+  - `qg thresholds [--format json]`：展示生效阈值（env > config > 默认）与配置路径，并提示 env 覆盖。
+  - `qg thresholds set <win> <soft> <hard> [...]`：窗口别名 `5h|fiveHour`、`weekly|wk|week`、`monthly|mo|month`，支持一次多组；校验非负数字；`0` 表示不限制（soft/hard 均 0 关闭该窗口）；写入 `config.json` 的 `thresholds` 并保留其他字段；env 覆盖时 stderr 警告。
+  - `qg thresholds reset [win ...]`：按窗口或全部恢复默认（5h 75/85、weekly 88/95、monthly 98.5/99）。
+- `src/core/config.js` 增加 `readRawConfig` / `writeRawConfig` / `updateConfig`（无损保留未知字段）。
+- 测试新增 `test/thresholds.test.js`（设置/别名/0 关闭/show/env 覆盖警告/非法参数/reset/保留字段），`npm test` 75/75 通过。

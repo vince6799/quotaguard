@@ -78,3 +78,40 @@ export function resolveCacheTtlMs(env = process.env) {
   }
   return Math.floor(loadConfig(env).cacheTtlSeconds * 1000);
 }
+
+/**
+ * 读取配置文件原始 JSON（保留未知字段，便于写回时无损修改）。
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function readRawConfig(env = process.env) {
+  try {
+    const doc = JSON.parse(fs.readFileSync(configPath(env), "utf8"));
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? doc : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * 写回配置文件（目录不存在会自动创建）。
+ * @param {Record<string,string|undefined>} [env]
+ * @param {any} doc
+ */
+export function writeRawConfig(env, doc) {
+  const file = configPath(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  return file;
+}
+
+/**
+ * 修改配置文件（无损保留 provider/cacheTtlSeconds/limits/models 等字段）。
+ * @param {Record<string,string|undefined>} [env]
+ * @param {(doc:any)=>void} mutator
+ * @returns {string} 配置文件路径
+ */
+export function updateConfig(env, mutator) {
+  const doc = readRawConfig(env);
+  mutator(doc);
+  return writeRawConfig(env, doc);
+}

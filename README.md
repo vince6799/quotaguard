@@ -132,6 +132,26 @@ test/                     # 单元测试与 mock 数据
 
 MIT
 
+## 阈值配置命令
+
+```bash
+qg thresholds                                  # 查看当前生效阈值（env 优先于配置文件）
+qg thresholds --format json                    # 机器可读输出
+
+# 设置 soft / hard（窗口别名：5h | weekly/wk | monthly/mo）
+qg thresholds set 5h 70 80                     # 5h soft=70% hard=80%
+qg thresholds set wk 85 92 mo 98.5 99          # 可一次设置多个窗口
+qg thresholds set mo 0 0                       # 0/0 表示不限制/关闭该窗口展示
+qg thresholds set 5h 65 75                     # 0 表示某一级别不限制 (如 soft 0 hard 80)
+
+qg thresholds reset                            # 恢复全部默认（5h 75/85、weekly 88/95、monthly 98.5/99）
+qg thresholds reset mo                         # 仅重置某个窗口为默认
+```
+
+- 写入 `~/.config/quotaguard/config.json` 的 `thresholds`（保留 provider/cacheTtlSeconds/limits/models 等其他字段）
+- 写入时会提示当前覆盖该窗口的 `QG_*` / `AFP_*` env 变量（env 优先于配置文件）
+- `qg config` 也会展示当前生效阈值与 `limits`/模型上下文
+
 ## 更新
 
 安装过 quotaguard 后，可通过以下方式更新（更新代码 + 重新安装适配器）：
