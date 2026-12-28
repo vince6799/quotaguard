@@ -2,7 +2,8 @@
  * qg update：更新通过 GitHub 安装的 quotaguard。
  *
  * - git 安装：git pull --ff-only 更新仓库代码
- * - npm 全局安装：npm install -g github:vince6799/quotaguard 重新安装
+ * - npm 全局安装：npm install -g <main tarball URL> 重新安装
+ *   （用 GitHub tarball URL 而非 github: 简写：后者每次要 git ls-remote + clone，明显更慢）
  * - 读取上次安装记录 ~/.config/quotaguard/install.json，自动用相同参数重新安装
  *   （更新 copy 模式的适配器文件 / symlink / 状态栏包装脚本等）
  * - 无安装记录时仅更新代码并提示重新运行安装命令
@@ -13,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-export const NPM_INSTALL_SPEC = "github:vince6799/quotaguard";
+export const NPM_INSTALL_SPEC = "https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz";
 
 export function installStatePath(env = process.env) {
   const base = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), ".config");
@@ -67,7 +68,8 @@ export function updateQuotaguard(opts) {
       "当前 qg 不是 git 仓库或 npm 全局安装（无法自动更新）。\n" +
         "请重新执行对应安装命令更新：\n" +
         "  - GitHub 安装：curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash\n" +
-        `  - npm 安装：npm install -g ${NPM_INSTALL_SPEC}\n`,
+        `  - npm 安装：npm install -g github:vince6799/quotaguard\n` +
+        `    （或更快：npm install -g ${NPM_INSTALL_SPEC}）\n`,
     );
     return 1;
   }
@@ -92,7 +94,7 @@ export function updateQuotaguard(opts) {
 
   if (!env.QG_UPDATE_NO_PULL) {
     if (isNpm) {
-      const n = spawnSync("npm", ["install", "-g", NPM_INSTALL_SPEC], {
+      const n = spawnSync("npm", ["install", "-g", "--no-audit", "--no-fund", NPM_INSTALL_SPEC], {
         cwd,
         env: { ...process.env, ...env },
         encoding: "utf8",

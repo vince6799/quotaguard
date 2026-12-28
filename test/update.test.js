@@ -125,7 +125,8 @@ test("qg update：npm 全局安装时执行 npm install -g 并重新安装适配
   assert.match(io.text().stdout, /更新完成/);
   const log = fs.readFileSync(logFile, "utf8");
   assert.match(log, /root -g/);
-  assert.match(log, new RegExp(`install -g ${NPM_INSTALL_SPEC.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  assert.match(log, /install -g .*no-audit/);
+  assert.ok(log.includes(`install -g --no-audit --no-fund ${NPM_INSTALL_SPEC}`));
   const restored = fs.readFileSync(statusline, "utf8");
   assert.match(restored, /quotaguard-statusline-direct/);
   assert.doesNotMatch(restored, /stale content/);

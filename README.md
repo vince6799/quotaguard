@@ -67,7 +67,11 @@ npm test                        # 单元测试（无需联网 / arkcli）
 ### 方式三：npm 全局安装（只安装 CLI）
 
 ```bash
+# github: 简写（npm 需要 git ls-remote/clone，较慢）
 npm install -g github:vince6799/quotaguard
+# 或直接安装 main tarball（更快，推荐）：
+npm install -g https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz
+
 # npm 只安装 qg CLI；随后执行一次安装器以安装适配器并写入 install.json（之后 qg update 可自动重装）
 bash "$(npm root -g)/quotaguard/scripts/install.sh"
 ```
@@ -252,12 +256,15 @@ cd quotaguard && ./scripts/install.sh --update     # git pull --ff-only 后按�
 
 # npm 全局安装：
 npm install -g github:vince6799/quotaguard
+# 或更快（tarball）：
+npm install -g https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz
 ```
 
 `qg update` 实际逻辑（`src/core/update.js`）：
 
 - **git 仓库安装**（bootstrap 到 `~/.local/share/quotaguard` 或 `git clone`）：执行 `git pull --ff-only`（设置 `QG_UPDATE_NO_PULL=1` 可跳过拉取仅重装适配器）；pull 失败（本地改动/分叉）退出 1
-- **npm 全局安装**（当前包目录被判定为 npm 全局包）：执行 `npm install -g github:vince6799/quotaguard`，失败退出该 npm 退出码；`--check` 不做实际检查，仅输出提示
+- **npm 全局安装**（当前包目录被判定为 npm 全局包）：执行 `npm install -g --no-audit --no-fund https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz`，失败退出该 npm 退出码；`--check` 不做实际检查，仅输出提示
+  - 更新慢主要来自 npm 走 `github:` 简写时的 git ls-remote/clone（常见 20s+）；改用 main tarball URL 后实测约 7s，`install.sh` 重装适配器本身 < 1s。仍慢时是 GitHub 网络耗时，与 qg 逻辑无关
 - 其他安装方式：报错退出 1，并提示 git/npm 安装命令
 - 更新代码后读取 `~/.config/quotaguard/install.json`：若存在且含 `targets`，用保存的 `targets/mode/scope/projectDir/binDir/withRules/mergeSettings` 重新执行当前包内的 `scripts/install.sh`（project 作用域会在 `projectDir` 下执行）；成功输出“更新完成”
 - 找不到安装记录时：只更新代码并提示“请重新运行安装命令以更新适配器”，退出 0
