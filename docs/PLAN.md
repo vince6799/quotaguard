@@ -173,3 +173,11 @@ quotaguard/
 - 语言选型采用**零依赖 ESM JavaScript（Node 20+）**，无需构建步骤（符合计划中「单一零依赖脚本构建」选项）。
 - 自适应护栏默认 `buffer=8`；在默认阈值 75/85 下它不会单独触发（5h 已在 soft 区间），仅在自定义阈值（如 `QG_SOFT=80 QG_HARD=85`）或缓冲调大时生效——与 `passwdCask/docs/AGENT_RULES.md:39` 语义一致。
 - 未完成（后续）：真实多 Provider（anthropic/openai/cursor）实现、同步发布到 npm。
+
+### 补充变更（按限制展示 + 每窗口阈值可配置 0=不限制）
+
+- **只展示有限制的窗口**：`PolicyResult` 新增 `activeWindows` / `unlimited`；状态行只拼接「快照中存在且 soft/hard 非全 0」的窗口（`5h` / `wk` / `mo`）。
+- **0 = 不限制**：每个窗口 soft/hard 独立配置，`0` 关闭该级别；两级别均为 0 则窗口整体关闭（不判定、不展示）。
+  env：`QG_SOFT/QG_HARD`、`QG_WEEKLY_SOFT/QG_WEEKLY_HARD`、`QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（兼容 `AFP_*`），也可写入 `config.json` 的 `thresholds`（env 优先）。monthly 默认 `0/0`。
+- **无配额环境不显示**：Volcengine Provider 对合法 JSON 但无 agent-plan personal 项返回空快照（不再视为解析错误）；`qg check --format line` 无输出且 exit 0；Pi 扩展 `setStatus(undefined)` 隐藏、Claude statusline 输出空串、Codex 包装脚本静默退出 0；查询失败仍保留 `QG ?` 降级。
+- 测试更新：新增 no-quota 快照、0 阈值关闭窗口、monthly 启用判定、适配器隐藏行为用例，`npm test` 57/57 通过。

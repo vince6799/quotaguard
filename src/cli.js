@@ -35,8 +35,10 @@ const HELP = `quotaguard (qg) v${PKG.version}
 
 环境变量:
   QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME / QG_CACHE_TTL / QG_CONFIG
-  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_BUFFER（兼容 AFP_* 旧变量名）
-  配置文件：~/.config/quotaguard/config.json（{"provider":"volcengine","cacheTtlSeconds":30}）
+  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_MONTHLY_SOFT QG_MONTHLY_HARD QG_BUFFER
+  （兼容 AFP_* 旧变量名；阈值 0 表示不限制）
+  配置文件：~/.config/quotaguard/config.json
+    {"provider":"volcengine","cacheTtlSeconds":30,"thresholds":{"fiveHour":{"soft":75,"hard":85},"weekly":{"soft":88,"hard":95},"monthly":{"soft":0,"hard":0}}}
 `;
 
 function parseArgs(argv) {
@@ -106,18 +108,20 @@ export async function main(argv, io = {}) {
     case "config": {
       const file = configPath(env);
       const cfg = loadConfig(env);
+      const th = resolveThresholds(env, cfg.thresholds);
       const data = {
         configFile: file,
         provider: resolveProviderId(env) ?? "volcengine-agent-plan",
         cacheTtlSeconds: Math.floor(resolveCacheTtlMs(env) / 1000),
-        thresholds: resolveThresholds(env),
+        thresholds: th,
       };
       if (flags.format === "json") writeOut(stdout, JSON.stringify(data, null, 2));
       else {
+        const t = (w) => `${w.soft}/${w.hard}${w.soft === 0 && w.hard === 0 ? " (off)" : ""}`;
         writeOut(stdout, `config: ${data.configFile}`);
         writeOut(stdout, `provider: ${data.provider}`);
         writeOut(stdout, `cacheTtlSeconds: ${data.cacheTtlSeconds}`);
-        writeOut(stdout, `thresholds: soft=${data.thresholds.soft} hard=${data.thresholds.hard} weeklySoft=${data.thresholds.weeklySoft} weeklyHard=${data.thresholds.weeklyHard} buffer=${data.thresholds.buffer}`);
+        writeOut(stdout, `thresholds: 5h soft/hard=${t(th.fiveHour)} weekly=${t(th.weekly)} monthly=${t(th.monthly)} buffer=${th.buffer}`);
         if (!fs.existsSync(file)) writeOut(stdout, "（配置文件不存在，使用默认值与 env）");
       }
       return EXIT_CODE.OK;
@@ -160,7 +164,7 @@ export async function main(argv, io = {}) {
       let policy;
       try {
         snapshot = await runQuery();
-        policy = evaluate(snapshot, { env });
+        policy = evaluate(snapshot, { env, config: loadConfig(env) });
       } catch (e) {
         writeOut(stderr, `warning: quota query failed: ${e?.message ?? e}`);
         policy = { level: "unknown", reasons: [], exitCode: EXIT_CODE.ERROR };
@@ -194,13 +198,15 @@ export async function main(argv, io = {}) {
         else writeOut(stdout, "QG ?");
         return isCheck ? EXIT_CODE.ERROR : EXIT_CODE.OK;
       }
-      const policy = evaluate(snapshot, { env });
+      const policy = evaluate(snapshot, { env, config: loadConfig(env) });
       if (format === "json") {
         writeOut(stdout, JSON.stringify({ snapshot, policy }, null, 2));
       } else if (format === "line") {
-        writeOut(stdout, formatLine(snapshot, policy));
+        const line = formatLine(snapshot, policy);
+        if (line) writeOut(stdout, line);
       } else {
-        writeOut(stdout, formatDetails(snapshot, policy).join("\n"));
+        const lines = formatDetails(snapshot, policy);
+        if (lines.length) writeOut(stdout, lines.join("\n"));
       }
       return isCheck ? policy.exitCode : EXIT_CODE.OK;
     }

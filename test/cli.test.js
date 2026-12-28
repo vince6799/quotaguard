@@ -91,6 +91,34 @@ test("qg status 默认输出明细", async () => {
   assert.match(io.text().stdout, /weekly: 90\.00%/);
 });
 
+test("qg check/status 无配额限制时不输出且 exit 0", async () => {
+  const io = capture();
+  const code = await main(["check", "--format", "line"], {
+    ...io,
+    env: {},
+    query: async () => parseUsageJson(readFixture("no-quota.json")),
+  });
+  assert.equal(code, 0);
+  assert.equal(io.text().stdout, "");
+  assert.equal(io.text().stderr, "");
+
+  const io2 = capture();
+  const code2 = await main(["status"], { ...io2, env: {}, query: async () => parseUsageJson(readFixture("no-quota.json")) });
+  assert.equal(code2, 0);
+  assert.equal(io2.text().stdout, "");
+});
+
+test("qg check: 阈值 0 关闭窗口后只展示剩余限制", async () => {
+  const io = capture();
+  const code = await main(["check", "--format", "line"], {
+    ...io,
+    env: { QG_SOFT: "0", QG_HARD: "0", QG_MONTHLY_HARD: "95" },
+    query: async () => snap("monthly-hot.json"),
+  });
+  assert.equal(code, 3);
+  assert.equal(io.text().stdout.trim(), "QG wk 50% · mo 96% [hard]");
+});
+
 test("qg providers 列出 volcengine provider", async () => {
   const io = capture();
   assert.equal(await main(["providers", "--format", "json"], io), 0);

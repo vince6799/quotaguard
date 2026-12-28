@@ -62,6 +62,9 @@ function defaultWhich(cmd) {
 
 /**
  * 解析 `arkcli usage plan --format json` 输出为 QuotaSnapshot。
+ * - 非法 JSON / 非 items 结构 → null（查询解析错误，退出码 1）。
+ * - 合法 JSON 但无 agent-plan personal 项（如普通 API / 无配额订阅）→ 返回 periods 全为 null 的空快照，
+ *   由上层按「无配额限制」处理（不展示、exit 0）。
  * @param {string} stdout
  * @param {number} [now]
  * @returns {import("../core/schema.js").QuotaSnapshot|null}
@@ -73,13 +76,19 @@ export function parseUsageJson(stdout, now = Date.now()) {
   } catch {
     return null;
   }
-  const items = Array.isArray(doc?.items) ? doc.items : [];
+  if (!doc || typeof doc !== "object" || !Array.isArray(doc.items)) return null;
+  const items = doc.items;
   const item = items.find((x) => x?.product === "agent-plan" && x?.edition === "personal");
-  if (!item || !Array.isArray(item.periods)) return null;
+  if (!item) {
+    return {
+      provider: PROVIDER_ID,
+      tier: "",
+      periods: { fiveHour: null, weekly: null, monthly: null },
+      fetchedAt: now,
+    };
+  }
 
-  const periods = periodsFromList(item.periods);
-  // 与 afp.sh 一致：5h 周期必须存在；weekly 可缺失。
-  if (!periods.fiveHour) return null;
+  const periods = periodsFromList(Array.isArray(item.periods) ? item.periods : []);
 
   return {
     provider: PROVIDER_ID,

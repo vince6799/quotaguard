@@ -25,10 +25,16 @@ run_qg() {
     return 1
 }
 
-line="$(run_qg check --format line 2>/dev/null || true)"
+line="$(run_qg check --format line 2>/dev/null)"
+rc=$?
 line="$(printf '%s' "$line" | head -n 1)"
-if [ -z "$line" ]; then
+if [ $rc -eq 1 ]; then
+    # 查询失败：降级提示
     line="QG ?"
+elif [ -z "$line" ]; then
+    # 无配额限制（普通 API / 无 quota 订阅）：不显示任何内容
+    printf '%s' ""
+    exit 0
 fi
 printf '%s' "$line"
 exit 0

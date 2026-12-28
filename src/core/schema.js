@@ -17,11 +17,14 @@
  * @property {Period|null} periods.monthly
  * @property {number} fetchedAt      抓取时间（epoch ms）
  *
+ * @typedef {Object} WindowThreshold
+ * @property {number} soft  该窗口 soft 阈值（0 表示不限制）
+ * @property {number} hard  该窗口 hard 阈值（0 表示不限制）
+ *
  * @typedef {Object} Thresholds
- * @property {number} soft
- * @property {number} hard
- * @property {number} weeklySoft
- * @property {number} weeklyHard
+ * @property {{soft:number,hard:number}} fiveHour
+ * @property {{soft:number,hard:number}} weekly
+ * @property {{soft:number,hard:number}} monthly
  * @property {number} buffer         自适应护栏缓冲（百分点）
  *
  * @typedef {Object} PolicyResult
@@ -30,6 +33,8 @@
  * @property {Thresholds} thresholds
  * @property {0|2|3} exitCode
  * @property {{applied: boolean, buffer: number, projected5h: number|null}} guardrail
+ * @property {string[]} activeWindows 存在且配置了限制的窗口 key（fiveHour/weekly/monthly）
+ * @property {boolean} unlimited      为 true 表示当前无任何配额限制（不展示）
  */
 
 export const LEVEL = Object.freeze({ OK: "ok", SOFT: "soft", HARD: "hard" });

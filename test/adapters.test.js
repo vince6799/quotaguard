@@ -89,7 +89,7 @@ test("claude hook: 非 UserPromptSubmit 事件输出 systemMessage", () => {
   assert.match(JSON.parse(r.stdout).systemMessage, /SOFT/);
 });
 
-test("claude statusline: 正常输出单行，失败降级 QG ?", () => {
+test("claude statusline: 正常输出单行，失败降级 QG ?，无限制不显示", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qg-statusline-"));
   const ok = path.join(dir, "qg-ok.sh");
   fs.writeFileSync(ok, "#!/usr/bin/env bash\necho 'QG 5h 24% (494/2000) · wk 91% [soft]'\n", { mode: 0o755 });
@@ -102,6 +102,13 @@ test("claude statusline: 正常输出单行，失败降级 QG ?", () => {
   const r2 = spawnSync(STATUSLINE, { encoding: "utf8", env: { ...process.env, QG_BIN: fail } });
   assert.equal(r2.status, 0);
   assert.equal(r2.stdout, "QG ?");
+
+  // 无配额限制：qg check exit 0 且无输出 → 状态栏不显示任何内容
+  const none = path.join(dir, "qg-none.sh");
+  fs.writeFileSync(none, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+  const r3 = spawnSync(STATUSLINE, { encoding: "utf8", env: { ...process.env, QG_BIN: none } });
+  assert.equal(r3.status, 0);
+  assert.equal(r3.stdout, "");
 });
 
 test("codex wrapper: 透传 qg exit code 0/2/3", () => {
@@ -115,4 +122,10 @@ test("codex wrapper: 透传 qg exit code 0/2/3", () => {
     const r = spawnSync(CODEX_CHECK, ["--quiet"], { encoding: "utf8", env: { ...process.env, QG_BIN: bin } });
     assert.equal(r.status, code, level);
   }
+  // 无配额限制：exit 0 且无输出
+  const none = path.join(dir, "qg-none.sh");
+  fs.writeFileSync(none, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+  const rNone = spawnSync(CODEX_CHECK, [], { encoding: "utf8", env: { ...process.env, QG_BIN: none } });
+  assert.equal(rNone.status, 0);
+  assert.equal(rNone.stdout, "");
 });

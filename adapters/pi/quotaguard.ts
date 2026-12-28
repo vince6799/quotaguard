@@ -6,6 +6,8 @@
  * Reload in pi: `/reload`
  *
  * Shows: `QG 5h 24% (494/2000) · wk 91% [soft]`
+ * Only windows that have limits are shown; when the account has no quota limits
+ * (normal API / no-quota subscription) nothing is rendered in the footer.
  * Refreshes on session_start, turn_end, agent_settled, tool_execution_end (8s throttle)
  * and every 60s; `/qg` forces a refresh and prints the detailed breakdown.
  * Thin adapter: delegates query + threshold decision to the `qg` core CLI
@@ -35,16 +37,22 @@ interface Snapshot {
 	fetchedAt?: number;
 }
 
+interface WindowThreshold {
+	soft: number;
+	hard: number;
+}
+
 interface Policy {
 	level: "ok" | "soft" | "hard";
 	reasons: string[];
 	thresholds: {
-		soft: number;
-		hard: number;
-		weeklySoft: number;
-		weeklyHard: number;
+		fiveHour: WindowThreshold;
+		weekly: WindowThreshold;
+		monthly: WindowThreshold;
 		buffer: number;
 	};
+	activeWindows: string[];
+	unlimited: boolean;
 	guardrail: { applied: boolean; buffer: number; projected5h: number | null };
 }
 
@@ -53,34 +61,80 @@ interface QgResult {
 	policy: Policy;
 }
 
+const WINDOW_DEFS = [
+	{ key: "fiveHour", short: "5h", long: "5h" },
+	{ key: "weekly", short: "wk", long: "weekly" },
+	{ key: "monthly", short: "mo", long: "monthly" },
+] as const;
+
+function activeKeys(r: QgResult): Set<string> {
+	if (Array.isArray(r.policy.activeWindows)) return new Set(r.policy.activeWindows);
+	// 兼容旧版 qg 输出：无 activeWindows 字段时按 thresholds 推断
+	const keys = new Set<string>();
+	for (const w of WINDOW_DEFS) {
+		const p = (r.snapshot.periods as any)?.[w.key];
+		const t = (r.policy.thresholds as any)?.[w.key];
+		const hasLimit = t ? Number(t.soft) > 0 || Number(t.hard) > 0 : true;
+		if (p && hasLimit) keys.add(w.key);
+	}
+	return keys;
+}
+
 function formatLine(r: QgResult): string {
-	const p5 = r.snapshot.periods?.fiveHour ?? null;
-	const wk = r.snapshot.periods?.weekly ?? null;
-	const pct = (p: Period | null) => (p ? `${Math.floor(p.percent)}%` : "?");
-	const used = p5 && p5.used !== undefined ? ` (${Math.round(p5.used)}/${p5.total ?? "?"})` : "";
+	const active = activeKeys(r);
+	if (active.size === 0) return "";
+	const parts: string[] = [];
+	for (const w of WINDOW_DEFS) {
+		if (!active.has(w.key)) continue;
+		const p = (r.snapshot.periods as any)?.[w.key] as Period | null | undefined;
+		if (!p) continue;
+		const used = w.key === "fiveHour" && p.used !== undefined ? ` (${Math.round(p.used)}/${p.total ?? "?"})` : "";
+		parts.push(`${w.short} ${Math.floor(p.percent)}%${used}`);
+	}
+	if (parts.length === 0) return "";
 	const tag = r.policy.level === "ok" ? "" : ` [${r.policy.level}]`;
-	return `QG 5h ${pct(p5)}${used} · wk ${pct(wk)}${tag}`;
+	return `QG ${parts.join(" · ")}${tag}`;
+}
+
+function fmtThreshold(t: WindowThreshold | undefined): string {
+	if (!t || (Number(t.soft) <= 0 && Number(t.hard) <= 0)) return "off";
+	return `soft ${Number(t.soft) > 0 ? `${t.soft}%` : "off"} / hard ${Number(t.hard) > 0 ? `${t.hard}%` : "off"}`;
 }
 
 function formatDetails(r: QgResult): string[] {
+	const active = activeKeys(r);
+	if (active.size === 0) return [];
 	const p = r.snapshot.periods ?? {};
 	const pct = (x: Period | null | undefined) => (x ? `${x.percent.toFixed(2)}%` : "n/a");
 	const amt = (x: Period | null | undefined) =>
 		x ? `${x.used ?? "?"}/${x.total ?? "?"}${x.resetAt ? `, reset ${x.resetAt}` : ""}` : "n/a";
-	return [
+	const lines = [
 		`${r.snapshot.provider} ${r.snapshot.tier ?? "?"} — level ${r.policy.level}${
 			r.policy.reasons.length ? ` (${r.policy.reasons.join(", ")})` : ""
 		}`,
-		`5h: ${pct(p.fiveHour)} ${amt(p.fiveHour)}`,
-		`weekly: ${pct(p.weekly)} ${amt(p.weekly)}`,
-		`monthly: ${pct(p.monthly)} ${amt(p.monthly)}`,
-		`thresholds: 5h soft ${r.policy.thresholds.soft}% / hard ${r.policy.thresholds.hard}%; weekly soft ${r.policy.thresholds.weeklySoft}% / hard ${r.policy.thresholds.weeklyHard}%`,
-		`guardrail: buffer ${r.policy.thresholds.buffer}%${
-			r.policy.guardrail?.projected5h !== null && r.policy.guardrail?.projected5h !== undefined
-				? ` (5h ${Number(r.policy.guardrail.projected5h).toFixed(2)}%${r.policy.guardrail.applied ? " => soft" : ""})`
-				: ""
-		}`,
 	];
+	for (const w of WINDOW_DEFS) {
+		if (!active.has(w.key)) continue;
+		const x = (p as any)[w.key] as Period | null | undefined;
+		if (!x) continue;
+		lines.push(`${w.long}: ${pct(x)} ${amt(x)}`);
+	}
+	const th = r.policy.thresholds as any;
+	if (th?.fiveHour) {
+		lines.push(
+			`thresholds: ` +
+				WINDOW_DEFS.map((w) => `${w.long} ${fmtThreshold(th[w.key])}`).join("; ") +
+				`; buffer ${th.buffer}%`,
+		);
+	}
+	if (active.has("fiveHour") && r.policy.guardrail?.projected5h !== null && r.policy.guardrail?.projected5h !== undefined) {
+		lines.push(
+			`guardrail: buffer ${th.buffer}% (5h ${Number(r.policy.guardrail.projected5h).toFixed(2)}%${
+				r.policy.guardrail.applied ? " => soft" : ""
+			})`,
+		);
+	}
+	return lines;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -128,16 +182,24 @@ export default function (pi: ExtensionAPI) {
 
 	function render(ctx: ExtensionContext): void {
 		if (!ctx.hasUI) return;
-		let text: string;
+		let text: string | undefined;
 		if (latest) {
 			const raw = formatLine(latest);
-			const color = latest.policy.level === "hard" ? "error" : latest.policy.level === "soft" ? "warning" : "accent";
-			text = ctx.ui.theme.fg(color as any, raw);
+			if (!raw) {
+				// 无配额限制（普通 API / 无 quota 订阅）：不显示状态栏
+				text = undefined;
+			} else {
+				const color = latest.policy.level === "hard" ? "error" : latest.policy.level === "soft" ? "warning" : "accent";
+				text = ctx.ui.theme.fg(color as any, raw);
+			}
+		} else if (lastError) {
+			text = ctx.ui.theme.fg("dim", "QG ? (query failed)");
 		} else {
-			text = ctx.ui.theme.fg("dim", lastError ? "QG ? (query failed)" : "QG …");
+			// 尚未取到配额数据前不显示，避免在无配额环境闪烁
+			text = undefined;
 		}
 		if (text !== lastRendered) {
-			lastRendered = text;
+			lastRendered = text ?? null;
 			ctx.ui.setStatus(STATUS_KEY, text);
 		}
 	}
@@ -224,8 +286,9 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify(`QG query failed: ${lastError ?? "unknown"}`, "error");
 				return;
 			}
+			const lines = formatDetails(r);
 			ctx.ui.notify(
-				formatDetails(r).join("\n"),
+				lines.length ? lines.join("\n") : "当前无配额限制（状态栏不显示）",
 				r.policy.level === "hard" ? "error" : r.policy.level === "soft" ? "warning" : "info",
 			);
 		},

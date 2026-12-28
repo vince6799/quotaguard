@@ -44,13 +44,18 @@ test("parseUsageJson 忽略非 agent-plan personal 项", () => {
   assert.equal(s.periods.fiveHour.percent, 10);
 });
 
-test("parseUsageJson 解析失败 / 缺 5h 返回 null", () => {
+test("parseUsageJson 解析失败返回 null；无配额项返回空快照；缺 5h 保留其他窗口", () => {
   assert.equal(parseUsageJson("not json"), null);
   assert.equal(parseUsageJson("null"), null);
-  assert.equal(
-    parseUsageJson(JSON.stringify({ items: [{ product: "agent-plan", edition: "personal", periods: [{ label: "weekly", percent: 1 }] }] })),
-    null,
+  assert.equal(parseUsageJson("{}"), null);
+  const noQuota = parseUsageJson(readFixture("no-quota.json"));
+  assert.notEqual(noQuota, null);
+  assert.deepEqual(noQuota.periods, { fiveHour: null, weekly: null, monthly: null });
+  const onlyWeekly = parseUsageJson(
+    JSON.stringify({ items: [{ product: "agent-plan", edition: "personal", periods: [{ label: "weekly", percent: 40 }] }] }),
   );
+  assert.equal(onlyWeekly.periods.fiveHour, null);
+  assert.equal(onlyWeekly.periods.weekly.percent, 40);
 });
 
 test("buildArkcliEnv 带齐归因变量", () => {

@@ -30,9 +30,13 @@ run_qg() {
 
 line="$(run_qg check --format line 2>/dev/null)"
 rc=$?
-if [ $rc -eq 1 ] || [ -z "$line" ]; then
+if [ $rc -eq 1 ]; then
     [ $QUIET -eq 1 ] || echo "QG ? (query failed)"
     exit 1
+fi
+if [ -z "$line" ]; then
+    # 无配额限制（普通 API / 无 quota 订阅）：静默，不显示
+    exit 0
 fi
 
 case "$rc" in

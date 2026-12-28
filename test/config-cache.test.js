@@ -38,7 +38,7 @@ test("config: 读取合法配置，缺失/损坏回退默认", () => {
   const file = path.join(dir, "config.json");
   fs.writeFileSync(file, JSON.stringify({ provider: "volcengine", cacheTtlSeconds: 0 }));
   const env = { QG_CONFIG: file };
-  assert.deepEqual(loadConfig(env), { provider: "volcengine", cacheTtlSeconds: 0 });
+  assert.deepEqual(loadConfig(env), { provider: "volcengine", cacheTtlSeconds: 0, thresholds: null });
   assert.equal(resolveProviderId(env), "volcengine");
   assert.equal(resolveCacheTtlMs(env), 0);
 
@@ -46,12 +46,20 @@ test("config: 读取合法配置，缺失/损坏回退默认", () => {
   assert.equal(resolveProviderId({ ...env, QG_PROVIDER: "other" }), "other");
 
   fs.writeFileSync(file, "{bad json");
-  assert.deepEqual(loadConfig(env), { provider: null, cacheTtlSeconds: 30 });
+  assert.deepEqual(loadConfig(env), { provider: null, cacheTtlSeconds: 30, thresholds: null });
   assert.equal(resolveCacheTtlMs({ QG_CONFIG: file }), 30_000);
   assert.equal(resolveProviderId({ QG_CONFIG: file }), undefined);
 
   // 不存在的文件
-  assert.deepEqual(loadConfig({ QG_CONFIG: path.join(dir, "nope.json") }), { provider: null, cacheTtlSeconds: 30 });
+  assert.deepEqual(loadConfig({ QG_CONFIG: path.join(dir, "nope.json") }), {
+    provider: null,
+    cacheTtlSeconds: 30,
+    thresholds: null,
+  });
+
+  // thresholds 配置文件读取
+  fs.writeFileSync(file, JSON.stringify({ thresholds: { monthly: { soft: 0, hard: 90 } } }));
+  assert.deepEqual(loadConfig(env).thresholds, { monthly: { soft: 0, hard: 90 } });
 });
 
 test("config: QG_CACHE_TTL 秒覆盖配置，非法值回退", () => {
@@ -134,7 +142,9 @@ test("cli config 子命令展示生效配置", async () => {
   const doc = JSON.parse(io.text().stdout);
   assert.equal(doc.provider, "volcengine");
   assert.equal(doc.cacheTtlSeconds, 12);
-  assert.equal(doc.thresholds.soft, 75);
+  assert.equal(doc.thresholds.fiveHour.soft, 75);
+  assert.equal(doc.thresholds.weekly.hard, 95);
+  assert.equal(doc.thresholds.monthly.soft, 0);
   assert.equal(doc.thresholds.buffer, 8);
 
   const io2 = capture();

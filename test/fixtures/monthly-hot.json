@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "product": "agent-plan",
+      "edition": "personal",
+      "tier": "small",
+      "periods": [
+        { "label": "5h", "used": 400, "total": 2000, "percent": 20, "reset_at": "2026-12-28T14:00:00+08:00" },
+        { "label": "weekly", "used": 3500, "total": 7000, "percent": 50, "reset_at": "2026-12-30T00:00:00+08:00" },
+        { "label": "monthly", "used": 19200, "total": 20000, "percent": 96, "reset_at": "2027-01-01T00:00:00+08:00" }
+      ]
+    }
+  ]
+}

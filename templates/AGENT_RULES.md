@@ -16,7 +16,7 @@
 ## 1. 配额监控规则
 
 - **监控对象**：AI 订阅配额（默认 Volcengine Agent Plan Personal 的 **5h 窗口**作为任务节奏，同时看 **weekly 窗口**作为周期上限保护：weekly 一旦耗尽，即使 5h 还有余量也无法调用）。
-- **状态栏显示**：Pi 适配器在 footer 实时显示 `QG 5h X% (used/total) · wk Y% [soft|hard]`，在 session_start/turn_end/agent_settled/tool_execution_end 与每 60s 自动刷新（只读查询，不消耗模型额度）；`/qg` 可强制刷新并查看明细。Claude Code 适配器提供 statusline 脚本与 Hook；Codex 适配器提供 AGENTS.md 规则片段与包装脚本。状态栏仅作提示，**停工判定仍以 `qg check` exit code 为准**。
+- **状态栏显示**：Pi 适配器在 footer 实时显示 `QG 5h X% (used/total) · wk Y% [soft|hard]`（仅显示有限制的窗口，如启用 monthly 则追加 `mo Z%`；无配额限制时不显示），在 session_start/turn_end/agent_settled/tool_execution_end 与每 60s 自动刷新（只读查询，不消耗模型额度）；`/qg` 可强制刷新并查看明细。Claude Code 适配器提供 statusline 脚本与 Hook；Codex 适配器提供 AGENTS.md 规则片段与包装脚本。状态栏仅作提示，**停工判定仍以 `qg check` exit code 为准**。
 - **查询命令**：
   ```bash
   qg check
@@ -29,7 +29,9 @@
     | jq '.items[] | select(.product=="agent-plan" and .edition=="personal")'
   ```
   必须带 `arkcli` 归因前缀；只读查询，不需要二次确认。
-- **阈值（默认；可用 env 覆盖：`QG_SOFT/QG_HARD/QG_WEEKLY_SOFT/QG_WEEKLY_HARD`，兼容 `AFP_*`）**：
+- **阈值（默认；每个窗口可单独配置，值为 `0` 表示不限制）：**
+  - 5h：`QG_SOFT/QG_HARD`（默认 75/85），weekly：`QG_WEEKLY_SOFT/QG_WEEKLY_HARD`（默认 88/95），monthly：`QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（默认 0/0 不限制）；兼容 `AFP_*`
+  - 只有存在且配置了非 0 阈值的窗口才参与判定与展示；全部为 0 或无配额限制时不显示状态（`qg check` exit 0）
   | 级别 | 5h 窗口 | weekly 窗口 | 动作 |
   |---|---|---|---|
   | soft | ≥ 75% | ≥ 88% | 把**当前**微任务做完到干净可提交状态（commit+push+勾选 TASKS），**不再开新微任务**；刷新 HANDOVER；结束本轮回复（视为准停工） |

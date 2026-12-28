@@ -3,7 +3,12 @@
  *
  * {
  *   "provider": "volcengine",      // Provider 注册名（默认 volcengine）
- *   "cacheTtlSeconds": 30          // 上游查询缓存 TTL（0 关闭）
+ *   "cacheTtlSeconds": 30,         // 上游查询缓存 TTL（0 关闭）
+ *   "thresholds": {                // 可选：阈值（0 表示不限制）
+ *     "fiveHour": { "soft": 75, "hard": 85 },
+ *     "weekly": { "soft": 88, "hard": 95 },
+ *     "monthly": { "soft": 0, "hard": 0 }
+ *   }
  * }
  */
 
@@ -14,6 +19,7 @@ import path from "node:path";
 export const DEFAULT_CONFIG = Object.freeze({
   provider: null,
   cacheTtlSeconds: 30,
+  thresholds: null,
 });
 
 /**
@@ -42,7 +48,8 @@ export function loadConfig(env = process.env) {
   const ttlRaw = doc?.cacheTtlSeconds;
   const cacheTtlSeconds =
     typeof ttlRaw === "number" && Number.isFinite(ttlRaw) && ttlRaw >= 0 ? ttlRaw : DEFAULT_CONFIG.cacheTtlSeconds;
-  return { provider, cacheTtlSeconds };
+  const thresholds = doc?.thresholds && typeof doc.thresholds === "object" ? doc.thresholds : null;
+  return { provider, cacheTtlSeconds, thresholds };
 }
 
 /**
