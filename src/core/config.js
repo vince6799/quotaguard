@@ -1,0 +1,68 @@
+/**
+ * 本地配置：~/.config/quotaguard/config.json
+ *
+ * {
+ *   "provider": "volcengine",      // Provider 注册名（默认 volcengine）
+ *   "cacheTtlSeconds": 30          // 上游查询缓存 TTL（0 关闭）
+ * }
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const DEFAULT_CONFIG = Object.freeze({
+  provider: null,
+  cacheTtlSeconds: 30,
+});
+
+/**
+ * @param {Record<string,string|undefined>} [env]
+ * @returns {string}
+ */
+export function configPath(env = process.env) {
+  if (env.QG_CONFIG) return path.resolve(env.QG_CONFIG);
+  const base = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), ".config");
+  return path.join(base, "quotaguard", "config.json");
+}
+
+/**
+ * 读取配置；文件不存在或非法时返回默认值（不抛错）。
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function loadConfig(env = process.env) {
+  const file = configPath(env);
+  let doc = {};
+  try {
+    doc = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    doc = {};
+  }
+  const provider = typeof doc?.provider === "string" && doc.provider.trim() ? doc.provider.trim() : null;
+  const ttlRaw = doc?.cacheTtlSeconds;
+  const cacheTtlSeconds =
+    typeof ttlRaw === "number" && Number.isFinite(ttlRaw) && ttlRaw >= 0 ? ttlRaw : DEFAULT_CONFIG.cacheTtlSeconds;
+  return { provider, cacheTtlSeconds };
+}
+
+/**
+ * 从环境变量 + 配置文件解析 Provider 名称（env 优先）。
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function resolveProviderId(env = process.env) {
+  const envId = env.QG_PROVIDER ?? env.AFP_PROVIDER;
+  if (envId) return envId;
+  return loadConfig(env).provider ?? undefined;
+}
+
+/**
+ * 解析缓存 TTL（毫秒）；QG_CACHE_TTL 为秒。
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function resolveCacheTtlMs(env = process.env) {
+  if (env.QG_CACHE_TTL !== undefined && env.QG_CACHE_TTL !== "") {
+    const n = Number(env.QG_CACHE_TTL);
+    if (Number.isFinite(n) && n >= 0) return Math.floor(n * 1000);
+  }
+  return Math.floor(loadConfig(env).cacheTtlSeconds * 1000);
+}

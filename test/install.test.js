@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
+const INSTALL = path.join(ROOT, "scripts/install.sh");
+
+function sandboxEnv(extra = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "qg-home-"));
+  const piAgent = path.join(home, ".pi/agent");
+  const claude = path.join(home, ".claude");
+  const codex = path.join(home, ".codex");
+  const bin = path.join(home, ".local/bin");
+  upsertSettings(claude);
+  return {
+    home,
+    piAgent,
+    claude,
+    codex,
+    bin,
+    env: {
+      ...process.env,
+      HOME: home,
+      PI_AGENT_DIR: piAgent,
+      CLAUDE_CONFIG_DIR: claude,
+      CODEX_HOME: codex,
+      QG_BIN_DIR: bin,
+      ...extra,
+    },
+  };
+}
+
+function upsertSettings(claudeDir) {
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(claudeDir, "settings.json"),
+    JSON.stringify({ theme: "dark", hooks: { Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }] } }, null, 2),
+  );
+}
+
+function run(args, env, cwd = ROOT) {
+  return spawnSync(INSTALL, args, { cwd, env, encoding: "utf8" });
+}
+
+const exists = (p) => fs.existsSync(p) || (() => { try { fs.lstatSync(p); return true; } catch { return false; } })();
+
+test("install.sh: 全局 copy 安装三端 + CLI symlink", () => {
+  const sb = sandboxEnv();
+  const r = run(["--target", "pi,claude,codex"], sb.env);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(exists(path.join(sb.piAgent, "extensions/quotaguard.ts")));
+  assert.ok(exists(path.join(sb.claude, "statusline.sh")));
+  assert.ok(exists(path.join(sb.claude, "hooks/qg-gate.cjs")));
+  assert.ok(exists(path.join(sb.codex, "qg-check.sh")));
+  const cli = path.join(sb.bin, "qg");
+  assert.ok(fs.lstatSync(cli).isSymbolicLink());
+  assert.equal(fs.realpathSync(cli), fs.realpathSync(path.join(ROOT, "bin/qg.js")));
+  assert.match(r.stdout, /Claude Code 配置片段/);
+
+  // copy 模式不破坏用户原有 settings.json
+  const settings = JSON.parse(fs.readFileSync(path.join(sb.claude, "settings.json"), "utf8"));
+  assert.equal(settings.theme, "dark");
+  assert.equal(settings.hooks.Stop[0].hooks[0].command, "echo stop");
+});
+
+test("install.sh: --symlink 模式生成指向源码的软链", () => {
+  const sb = sandboxEnv();
+  const r = run(["--target", "claude", "--symlink", "--global"], sb.env);
+  assert.equal(r.status, 0, r.stderr);
+  const statusline = path.join(sb.claude, "statusline.sh");
+  assert.ok(fs.lstatSync(statusline).isSymbolicLink());
+  assert.equal(fs.realpathSync(statusline), fs.realpathSync(path.join(ROOT, "adapters/claude/statusline.sh")));
+});
+
+test("install.sh: --project 安装到当前目录 + --merge-settings 幂等", () => {
+  const sb = sandboxEnv();
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "qg-proj-"));
+  fs.writeFileSync(path.join(project, "CLAUDE.md"), "# project\n");
+  fs.writeFileSync(path.join(project, "AGENTS.md"), "# agents\n");
+  fs.mkdirSync(path.join(project, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(project, ".claude/settings.json"), JSON.stringify({ theme: "dark" }, null, 2));
+
+  const r = run(["--target", "pi,claude,codex", "--project", "--merge-settings", "--with-rules"], sb.env, project);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(exists(path.join(project, ".pi/extensions/quotaguard.ts")));
+  assert.ok(exists(path.join(project, ".claude/statusline.sh")));
+  assert.ok(exists(path.join(project, ".codex/qg-check.sh")));
+  assert.ok(exists(path.join(project, "docs/AGENT_RULES.md")));
+  assert.ok(exists(path.join(project, "docs/HANDOVER.md")));
+  assert.match(fs.readFileSync(path.join(project, "CLAUDE.md"), "utf8"), /quotaguard-rules/);
+  assert.match(fs.readFileSync(path.join(project, "AGENTS.md"), "utf8"), /quotaguard-rules/);
+
+  // settings 合并：保留原有键，备份 .bak，重复执行不重复加 hook
+  const settingsPath = path.join(project, ".claude/settings.json");
+  assert.ok(fs.existsSync(settingsPath + ".bak"));
+  const s1 = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  assert.equal(s1.theme, "dark");
+  assert.match(s1.statusLine.command, /\.claude\/statusline\.sh$/);
+  assert.equal(s1.hooks.UserPromptSubmit.length, 1);
+
+  const r2 = run(["--target", "claude", "--project", "--merge-settings"], sb.env, project);
+  assert.equal(r2.status, 0, r2.stderr);
+  const s2 = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  assert.equal(s2.hooks.UserPromptSubmit.length, 1);
+
+  // --with-rules 二次执行不重复追加规则片段
+  run(["--target", "claude,codex", "--project", "--with-rules"], sb.env, project);
+  const claudeMd = fs.readFileSync(path.join(project, "CLAUDE.md"), "utf8");
+  assert.equal(claudeMd.match(/quotaguard-rules/g).length, 1);
+});
+
+test("install.sh: --uninstall 移除管理的文件与 CLI 软链", () => {
+  const sb = sandboxEnv();
+  run(["--target", "pi,claude,codex"], sb.env);
+  const r = run(["--target", "pi,claude,codex", "--uninstall"], sb.env);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!exists(path.join(sb.piAgent, "extensions/quotaguard.ts")));
+  assert.ok(!exists(path.join(sb.claude, "statusline.sh")));
+  assert.ok(!exists(path.join(sb.claude, "hooks/qg-gate.cjs")));
+  assert.ok(!exists(path.join(sb.codex, "qg-check.sh")));
+  assert.ok(!exists(path.join(sb.bin, "qg")));
+  // 用户自己的 settings 保留
+  assert.ok(fs.existsSync(path.join(sb.claude, "settings.json")));
+});
+
+test("install.sh: 自动检测到已安装 Agent", () => {
+  const sb = sandboxEnv();
+  fs.mkdirSync(sb.piAgent, { recursive: true });
+  fs.mkdirSync(sb.claude, { recursive: true });
+  // 屏蔽真实 PATH 中的 pi/claude/codex 二进制，只保留脚本运行所需工具
+  const cleanBin = fs.mkdtempSync(path.join(os.tmpdir(), "qg-cleanbin-"));
+  for (const tool of ["bash", "node", "cp", "ln", "mkdir", "chmod", "rm", "dirname", "readlink", "grep", "cat"]) {
+    const found = spawnSync("bash", ["-lc", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    if (found) fs.symlinkSync(found, path.join(cleanBin, tool));
+  }
+  const r = run([], { ...sb.env, PATH: cleanBin });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /detected targets: pi,claude\n/);
+  assert.ok(exists(path.join(sb.piAgent, "extensions/quotaguard.ts")));
+  assert.ok(exists(path.join(sb.claude, "statusline.sh")));
+  assert.ok(!exists(path.join(sb.codex, "qg-check.sh")));
+});

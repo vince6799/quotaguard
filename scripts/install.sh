@@ -38,27 +38,34 @@ usage() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --target) TARGETS="${TARGETS:+$TARGETS,}${2:?missing value for --target}"; shift 2 ;;
-        --target=*) TARGETS="${TARGETS:+$TARGETS,}${1#*=}"; shift ;;
+        --target) TARGETS="${TARGETS:+$TARGETS,}${2:?missing value for --target}"; shift 2; continue ;;
+        --target=*) TARGETS="${TARGETS:+$TARGETS,}${1#*=}"; shift; continue ;;
         --symlink) MODE="symlink" ;;
         --copy) MODE="copy" ;;
         --project) SCOPE="project" ;;
         --global) SCOPE="global" ;;
         --with-rules) WITH_RULES=1 ;;
         --merge-settings) MERGE_SETTINGS=1 ;;
-        --bin-dir) BIN_DIR="${2:?missing value for --bin-dir}"; shift 2 ;;
-        --bin-dir=*) BIN_DIR="${1#*=}"; shift ;;
+        --bin-dir) BIN_DIR="${2:?missing value for --bin-dir}"; shift 2; continue ;;
+        --bin-dir=*) BIN_DIR="${1#*=}"; shift; continue ;;
         --uninstall) ACTION="uninstall" ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown argument: $1 (try --help)" >&2; exit 2 ;;
     esac
+    shift
 done
 
 if [ -z "$TARGETS" ]; then
     detected=""
-    [ -d "${PI_AGENT_DIR:-$HOME/.pi/agent}" ] || command -v pi >/dev/null 2>&1 && detected="${detected:+$detected,}pi"
-    [ -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ] || command -v claude >/dev/null 2>&1 && detected="${detected:+$detected,}claude"
-    [ -d "${CODEX_HOME:-$HOME/.codex}" ] || command -v codex >/dev/null 2>&1 && detected="${detected:+$detected,}codex"
+    if [ -d "${PI_AGENT_DIR:-$HOME/.pi/agent}" ] || command -v pi >/dev/null 2>&1; then
+        detected="${detected:+$detected,}pi"
+    fi
+    if [ -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ] || command -v claude >/dev/null 2>&1; then
+        detected="${detected:+$detected,}claude"
+    fi
+    if [ -d "${CODEX_HOME:-$HOME/.codex}" ] || command -v codex >/dev/null 2>&1; then
+        detected="${detected:+$detected,}codex"
+    fi
     if [ -z "$detected" ]; then
         echo "未检测到已安装的 Agent，默认安装到全部目标：pi,claude,codex" >&2
         detected="pi,claude,codex"
@@ -177,7 +184,7 @@ fs.writeFileSync(p, JSON.stringify(doc, null, 2) + "\n");
     else
         cat <<EOF
 
-Claude Code 配置片段（粘到 $CLAUDE_SETTINGS，或加 --merge-settings 自动合并）:
+Claude Code 配置片段（粘到 ${CLAUDE_SETTINGS}，或加 --merge-settings 自动合并）:
   "statusLine": { "type": "command", "command": "$CLAUDE_DIR/statusline.sh" },
   "hooks": {
     "UserPromptSubmit": [
