@@ -12,6 +12,8 @@ import { EXIT_CODE, LEVEL } from "./core/schema.js";
 import { evaluate, formatDetails, formatLine, resolveThresholds } from "./core/policy.js";
 import { cachedQuery } from "./core/cache.js";
 import { configPath, loadConfig, resolveCacheTtlMs, resolveProviderId } from "./core/config.js";
+import { resolveModelContext } from "./core/model-context.js";
+import { applyLimits, resolveLimits } from "./core/limits.js";
 import { REPO_ROOT, TEMPLATES_DIR, writeHandover } from "./core/handover.js";
 import { getProvider, listProviders } from "./providers/interface.js";
 
@@ -23,6 +25,7 @@ const HELP = `quotaguard (qg) v${PKG.version}
 用法:
   qg status [--format line|details|json]   展示当前配额与判定（退出码恒为 0）
   qg check [--format line|json]            取配额并判定；exit 0=ok / 2=soft / 3=hard / 1=error
+      --model-provider <name> --model <id> 指定实际使用的模型/Provider（默认读 PI_PROVIDER/PI_MODEL）
   qg handover [选项]                       生成/刷新 HANDOVER.md 骨架
       --path <file>       目标文件（默认 <cwd>/docs/HANDOVER.md）
       --stdout            只打印不写文件
@@ -36,7 +39,8 @@ const HELP = `quotaguard (qg) v${PKG.version}
 环境变量:
   QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME / QG_CACHE_TTL / QG_CONFIG
   QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_MONTHLY_SOFT QG_MONTHLY_HARD（别名 QG_MONTH_SOFT/QG_MONTH_HARD） QG_BUFFER
-  （兼容 AFP_* 旧变量名；阈值 0 表示不限制）
+  QG_MODEL_PROVIDER / QG_MODEL / QG_MODEL_API_KEY / QG_MODEL_BASE_URL / QG_PI_MODELS / QG_ARKCLI_CONFIG
+  （兼容 AFP_* 旧变量名；阈值/limits 中 0 表示不限制；limits 覆盖 Provider 返回的窗口上限）
   配置文件：~/.config/quotaguard/config.json
     {"provider":"volcengine","cacheTtlSeconds":30,"thresholds":{"fiveHour":{"soft":75,"hard":85},"weekly":{"soft":88,"hard":95},"monthly":{"soft":0,"hard":0}}}
 `;
@@ -100,8 +104,42 @@ export async function main(argv, io = {}) {
 
   const runQuery = async () => {
     if (io.query) return io.query({ env });
+    const cfg = loadConfig(env);
     const provider = getProvider(resolveProviderId(env));
-    return cachedQuery(provider, { env, ttlMs: resolveCacheTtlMs(env), queryOpts: { env } });
+    const ctx = resolveModelContext({
+      env,
+      config: cfg,
+      modelProvider: typeof flags["model-provider"] === "string" ? flags["model-provider"] : undefined,
+      model: typeof flags.model === "string" ? flags.model : undefined,
+    });
+
+    // 实际模型 Provider 的 API Key 匹配不到任何 arkcli profile，且配置未显式指定 profile：
+    // 不能拿默认 profile（可能是另一个订阅）的额度来展示当前模型的配额。
+    if (
+      provider.id === "volcengine-agent-plan" &&
+      ctx.unmatched &&
+      !ctx.mapping?.profile &&
+      !ctx.mapping?.allowDefault
+    ) {
+      throw new Error(
+        `实际模型 Provider "${ctx.providerName}" 的 API Key 未匹配到任何 arkcli profile；` +
+          `请为对应账号创建/登录 arkcli profile，或在 config.json 的 models 中配置 "${ctx.providerName}": { "profile": "..." }` +
+          `（如确需使用默认 profile，可设 "allowDefault": true）`,
+      );
+    }
+
+    const mergedLimits = {
+      ...(cfg.limits && typeof cfg.limits === "object" ? cfg.limits : {}),
+      ...(ctx.mapping?.limits && typeof ctx.mapping.limits === "object" ? ctx.mapping.limits : {}),
+    };
+    const limits = resolveLimits(env, Object.keys(mergedLimits).length ? mergedLimits : null);
+    const snapshotRaw = await cachedQuery(provider, {
+      env,
+      ttlMs: resolveCacheTtlMs(env),
+      cacheId: ctx.profile ? `${provider.id}:${ctx.profile}` : provider.id,
+      queryOpts: { env, profile: ctx.profile || undefined },
+    });
+    return applyLimits(snapshotRaw, limits);
   };
 
   switch (cmd) {
@@ -109,11 +147,26 @@ export async function main(argv, io = {}) {
       const file = configPath(env);
       const cfg = loadConfig(env);
       const th = resolveThresholds(env, cfg.thresholds);
+      const ctx = resolveModelContext({ env, config: cfg });
+      const mergedLimits = {
+        ...(cfg.limits && typeof cfg.limits === "object" ? cfg.limits : {}),
+        ...(ctx.mapping?.limits && typeof ctx.mapping.limits === "object" ? ctx.mapping.limits : {}),
+      };
+      const lim = resolveLimits(env, Object.keys(mergedLimits).length ? mergedLimits : null);
       const data = {
         configFile: file,
         provider: resolveProviderId(env) ?? "volcengine-agent-plan",
         cacheTtlSeconds: Math.floor(resolveCacheTtlMs(env) / 1000),
         thresholds: th,
+        limits: lim,
+        modelContext: {
+          provider: ctx.providerName,
+          model: ctx.modelId,
+          apiKeySuffix: ctx.apiKey ? ctx.apiKey.slice(-4) : null,
+          profile: ctx.profile,
+          matchedProfile: ctx.matchedProfile,
+          unmatched: ctx.unmatched,
+        },
       };
       if (flags.format === "json") writeOut(stdout, JSON.stringify(data, null, 2));
       else {
@@ -122,6 +175,18 @@ export async function main(argv, io = {}) {
         writeOut(stdout, `provider: ${data.provider}`);
         writeOut(stdout, `cacheTtlSeconds: ${data.cacheTtlSeconds}`);
         writeOut(stdout, `thresholds: 5h soft/hard=${t(th.fiveHour)} weekly=${t(th.weekly)} monthly=${t(th.monthly)} buffer=${th.buffer}`);
+        writeOut(
+          stdout,
+          `limits: 5h=${lim.fiveHour ?? "(provider)"} weekly=${lim.weekly ?? "(provider)"} monthly=${lim.monthly ?? "(provider)"}`,
+        );
+        if (ctx.providerName) {
+          writeOut(
+            stdout,
+            `modelContext: provider=${ctx.providerName} model=${ctx.modelId ?? "?"} profile=${ctx.profile ?? "(unmatched)"}${
+              ctx.matchedProfile ? ` tier=${ctx.matchedProfile.planTier ?? "?"}` : ""
+            }`,
+          );
+        }
         if (!fs.existsSync(file)) writeOut(stdout, "（配置文件不存在，使用默认值与 env）");
       }
       return EXIT_CODE.OK;

@@ -8,6 +8,9 @@
  *     "fiveHour": { "soft": 75, "hard": 85 },
  *     "weekly": { "soft": 88, "hard": 95 },
  *     "monthly": { "soft": 0, "hard": 0 }
+ *   },
+ *   "limits": {                  // 可选：覆盖 Provider 返回的窗口总上限（按 used/total 重算 %）
+ *     "fiveHour": { "total": 10000 }
  *   }
  * }
  */
@@ -20,6 +23,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   provider: null,
   cacheTtlSeconds: 30,
   thresholds: null,
+  limits: null,
 });
 
 /**
@@ -49,7 +53,8 @@ export function loadConfig(env = process.env) {
   const cacheTtlSeconds =
     typeof ttlRaw === "number" && Number.isFinite(ttlRaw) && ttlRaw >= 0 ? ttlRaw : DEFAULT_CONFIG.cacheTtlSeconds;
   const thresholds = doc?.thresholds && typeof doc.thresholds === "object" ? doc.thresholds : null;
-  return { provider, cacheTtlSeconds, thresholds };
+  const limits = doc?.limits && typeof doc.limits === "object" ? doc.limits : null;
+  return { provider, cacheTtlSeconds, thresholds, limits };
 }
 
 /**

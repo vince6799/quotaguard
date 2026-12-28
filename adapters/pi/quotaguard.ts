@@ -204,6 +204,21 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
+	async function modelContextEnv(ctx: ExtensionContext): Promise<Record<string, string>> {
+		const out: Record<string, string> = {};
+		const m: any = (ctx as any).model;
+		if (m?.provider) out.QG_MODEL_PROVIDER = String(m.provider);
+		if (m?.id) out.QG_MODEL = String(m.id);
+		try {
+			const auth: any = await Promise.resolve((ctx as any).modelRegistry?.getProviderAuth?.(m?.provider));
+			if (auth?.apiKey) out.QG_MODEL_API_KEY = String(auth.apiKey);
+			if (auth?.baseUrl) out.QG_MODEL_BASE_URL = String(auth.baseUrl);
+		} catch {
+			/* 忽略，qg 会回退到 models.json */
+		}
+		return out;
+	}
+
 	async function refresh(ctx: ExtensionContext, force: boolean): Promise<QgResult | null> {
 		capturedCtx = ctx;
 		if (inFlight) return latest;
@@ -213,9 +228,10 @@ export default function (pi: ExtensionAPI) {
 		lastAttempt = now;
 		try {
 			const { cmd, preArgs } = await resolveQgCommand();
+			const modelEnv = await modelContextEnv(ctx);
 			const res = await pi.exec(cmd, [...preArgs, ...QG_ARGS], {
 				timeout: EXEC_TIMEOUT_MS,
-				env: { ...process.env, QG_CALLER_NAME: "pi" },
+				env: { ...process.env, QG_CALLER_NAME: "pi", ...modelEnv },
 			});
 			if (res.code === 1 || res.code === undefined) {
 				lastError = (res.stderr || `qg exit ${res.code}`).slice(0, 200);
@@ -263,6 +279,11 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("tool_execution_end", async (_event, ctx) => {
 		void refresh(ctx, false);
+	});
+
+	pi.on("model_select", async (_event, ctx) => {
+		// 模型/Provider 切换后重新按实际模型解析配额来源
+		void refresh(ctx, true);
 	});
 
 	pi.on("session_shutdown", async (_event, ctx) => {

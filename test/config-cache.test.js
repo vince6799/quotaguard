@@ -38,7 +38,7 @@ test("config: 读取合法配置，缺失/损坏回退默认", () => {
   const file = path.join(dir, "config.json");
   fs.writeFileSync(file, JSON.stringify({ provider: "volcengine", cacheTtlSeconds: 0 }));
   const env = { QG_CONFIG: file };
-  assert.deepEqual(loadConfig(env), { provider: "volcengine", cacheTtlSeconds: 0, thresholds: null });
+  assert.deepEqual(loadConfig(env), { provider: "volcengine", cacheTtlSeconds: 0, thresholds: null, limits: null });
   assert.equal(resolveProviderId(env), "volcengine");
   assert.equal(resolveCacheTtlMs(env), 0);
 
@@ -46,7 +46,7 @@ test("config: 读取合法配置，缺失/损坏回退默认", () => {
   assert.equal(resolveProviderId({ ...env, QG_PROVIDER: "other" }), "other");
 
   fs.writeFileSync(file, "{bad json");
-  assert.deepEqual(loadConfig(env), { provider: null, cacheTtlSeconds: 30, thresholds: null });
+  assert.deepEqual(loadConfig(env), { provider: null, cacheTtlSeconds: 30, thresholds: null, limits: null });
   assert.equal(resolveCacheTtlMs({ QG_CONFIG: file }), 30_000);
   assert.equal(resolveProviderId({ QG_CONFIG: file }), undefined);
 
@@ -55,6 +55,7 @@ test("config: 读取合法配置，缺失/损坏回退默认", () => {
     provider: null,
     cacheTtlSeconds: 30,
     thresholds: null,
+    limits: null,
   });
 
   // thresholds 配置文件读取

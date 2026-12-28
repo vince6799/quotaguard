@@ -209,3 +209,11 @@ quotaguard/
   重复安装通过标记（`quotaguard-statusline-wrapper` / `quotaguard-statusline-direct`）识别并**只更新 wrapper/配置**，不重复追加、不嵌套包装；即使旧路径的 direct/wrapper 也能识别。
 - `--uninstall`：自动恢复 `settings.json` 中原有 `statusLine`（从 `.orig`），清理本工具 hook 项与 wrapper/orig 文件，保留用户其他 hook（先备份 `.bak`）。
 - 测试补充「连续 3 次安装后状态栏仍为 1 行原信息 + 1 行 QG」、「卸载恢复原有 statusLine 且保留用户 hook」，`npm test` 60/60 通过。
+
+### 补充变更（按实际模型/Provider 获取配额 + limits 上限覆盖）
+
+- **实际模型上下文**：新增 `src/core/model-context.js`，从 CLI/env（`QG_MODEL_PROVIDER/QG_MODEL/QG_MODEL_API_KEY/QG_MODEL_BASE_URL`）、Pi（`PI_PROVIDER/PI_MODEL` + `~/.pi/agent/models.json`）与 `config.json.models` 解析当前模型使用的 provider 与 API Key；与 `~/.arkcli/config.yaml` 中 profile 的 `api_key`/`available_api_keys` 匹配，匹配到则用 `arkcli usage plan --profile <name>` 查询该订阅（缓存 key 也按 profile 隔离）。
+- **避免错误订阅**：实际模型 Provider 的 Key 匹配不到任何 arkcli profile 且未配置映射时，`qg check` 报错（exit 1）并隐藏状态栏，不再用默认 profile 的额度（此前会把 small: 2000 的 99% 显示成 medium/1w 模型的额度）；可在 `models` 映射中指定 `profile` 或 `allowDefault: true`。
+- **Pi 适配器**：刷新时传入 `ctx.model.provider/id`（及 provider auth 的 apiKey/baseUrl），并监听 `model_select` 切换模型后立即重新解析。
+- **limits 上限覆盖**：新增 `src/core/limits.js`，支持 `config.json.limits` / `models.<provider>.limits` 与 env `QG_5H_TOTAL/QG_WEEKLY_TOTAL/QG_MONTHLY_TOTAL`（别名 `QG_*_LIMIT`），按 `used/新 total` 重算 percent（如 1740/10000=17.4%）；`qg config` 展示 limits 与 modelContext（含 unmatched 状态）。
+- 测试新增 `test/model-context.test.js`（profile 匹配、unmatched、映射、limits 重算、含 profile 参数、CLI 集成），`npm test` 68/68 通过。

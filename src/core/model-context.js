@@ -1,0 +1,175 @@
+/**
+ * 根据「实际使用的模型 / Provider」解析配额查询上下文。
+ *
+ * 背景：同一台机器可能配置了多把 Agent Plan API Key（例如 Pi 的 models.json 里
+ * 有 `agent-plan`（small, 5000/2000）与 `agent-plan-mid`（medium, 1w）两个 provider）。
+ * arkcli 默认 profile 只对应其中一把 Key 的订阅，若固定查默认 profile，就会把
+ * 别的订阅额度显示成当前模型的额度。
+ *
+ * 解析优先级（apiKey / model provider → 配额 profile）：
+ * 1. CLI 显式 --model-provider / --model 或 env QG_MODEL_PROVIDER / QG_MODEL
+ * 2. Pi 环境变量 PI_PROVIDER / PI_MODEL 或 $PI_MODELS（~/.pi/agent/models.json）
+ * 3. 配置 ~/.config/quotaguard/config.json 的 models 映射（按 provider/model 或 provider 或 model）
+ * 4. 用实际 provider 的 apiKey 去匹配 ~/.arkcli/config.yaml 里 profile 的
+ *    `api_key` / `available_api_keys`；匹配到则查询该 profile
+ * 5. 未匹配到 profile 时：若配置映射给了 profile 则用之；否则返回 unmatched
+ *    （由上层决定是否报错/隐藏，避免展示错误订阅的额度）
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export function piModelsPath(env = process.env) {
+  if (env.QG_PI_MODELS) return path.resolve(env.QG_PI_MODELS);
+  const base = env.PI_AGENT_DIR || path.join(env.HOME || os.homedir(), ".pi", "agent");
+  return path.join(base, "models.json");
+}
+
+export function arkcliConfigPath(env = process.env) {
+  if (env.QG_ARKCLI_CONFIG) return path.resolve(env.QG_ARKCLI_CONFIG);
+  return path.join(env.HOME || os.homedir(), ".arkcli", "config.yaml");
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 从 Pi models.json 取 provider 配置（apiKey / baseUrl / models）。
+ */
+export function loadPiProvider(providerName, env = process.env) {
+  if (!providerName) return null;
+  const doc = readJson(piModelsPath(env));
+  const p = doc?.providers?.[providerName];
+  if (!p) return null;
+  return {
+    name: providerName,
+    apiKey: typeof p.apiKey === "string" ? p.apiKey : "",
+    baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
+    models: Array.isArray(p.models) ? p.models.map((m) => m?.id).filter(Boolean) : [],
+  };
+}
+
+/**
+ * 极简解析 ~/.arkcli/config.yaml 的 profiles（只读取 name/api_key/available_api_keys/plan_tier/type）。
+ * @returns {{defaultProfile: string, profiles: Array<{name:string, apiKey:string, keys:string[], planTier:string|null, type:string|null}>}}
+ */
+export function loadArkcliProfiles(env = process.env) {
+  const file = arkcliConfigPath(env);
+  const out = { defaultProfile: "", profiles: [] };
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return out;
+  }
+  const lines = text.split(/\r?\n/);
+  let inProfiles = false;
+  /** @type {any} */
+  let cur = null;
+  let listKey = null;
+  for (const raw of lines) {
+    if (/^\S/.test(raw)) {
+      inProfiles = /^profiles:\s*$/.test(raw);
+      listKey = null;
+      const m = raw.match(/^default_profile:\s*(.+?)\s*$/);
+      if (m) out.defaultProfile = stripQuote(m[1]);
+      continue;
+    }
+    if (inProfiles && /^  ([A-Za-z0-9_.-]+):\s*$/.test(raw)) {
+      const name = raw.trim().replace(/:$/, "");
+      cur = { name, apiKey: "", keys: [], planTier: null, type: null };
+      out.profiles.push(cur);
+      listKey = null;
+      continue;
+    }
+    if (!cur) continue;
+    if (/^    available_api_keys:\s*$/.test(raw)) {
+      listKey = "keys";
+      continue;
+    }
+    if (/^    - /.test(raw) && listKey === "keys") {
+      cur.keys.push(stripQuote(raw.replace(/^    - /, "").trim()));
+      continue;
+    }
+    listKey = null;
+    const kv = raw.match(/^    ([a-z_]+):\s*(.*)$/);
+    if (!kv) continue;
+    const [, key, valRaw] = kv;
+    const val = stripQuote(valRaw.trim());
+    if (key === "api_key") cur.apiKey = val;
+    else if (key === "plan_tier") cur.planTier = val || null;
+    else if (key === "type") cur.type = val || null;
+  }
+  return out;
+}
+
+function stripQuote(v) {
+  return String(v).replace(/^["']|["']$/g, "");
+}
+
+/**
+ * 用 apiKey 匹配 arkcli profile。
+ */
+export function matchProfileByApiKey(apiKey, env = process.env) {
+  if (!apiKey) return null;
+  const { profiles } = loadArkcliProfiles(env);
+  for (const p of profiles) {
+    if (p.apiKey === apiKey || p.keys.includes(apiKey)) return p;
+  }
+  return null;
+}
+
+/**
+ * 按配置的 models 映射查找 provider/model 的覆盖项。
+ * 支持键：`provider/model`、`provider`、`model`；值如 { profile, limits, provider }。
+ */
+export function findModelMapping(mapping, providerName, modelId) {
+  if (!mapping || typeof mapping !== "object") return null;
+  const keys = [];
+  if (providerName && modelId) keys.push(`${providerName}/${modelId}`);
+  if (providerName) keys.push(providerName);
+  if (modelId) keys.push(modelId);
+  for (const k of keys) {
+    const m = mapping[k];
+    if (m && typeof m === "object") return m;
+  }
+  return null;
+}
+
+/**
+ * 解析当前实际使用的模型 / Provider 与配额 profile。
+ * @param {{env?: Record<string,string|undefined>, config?: any, modelProvider?: string, model?: string}} [opts]
+ */
+export function resolveModelContext(opts = {}) {
+  const env = opts.env ?? process.env;
+  const cfg = opts.config ?? {};
+  const providerName = opts.modelProvider || env.QG_MODEL_PROVIDER || env.PI_PROVIDER || null;
+  const modelId = opts.model || env.QG_MODEL || env.PI_MODEL || null;
+  const mapping = findModelMapping(cfg.models, providerName, modelId);
+
+  const piProvider = loadPiProvider(providerName, env);
+  const apiKey = env.QG_MODEL_API_KEY || piProvider?.apiKey || "";
+  const baseUrl = env.QG_MODEL_BASE_URL || piProvider?.baseUrl || "";
+
+  let profile = null;
+  const matched = matchProfileByApiKey(apiKey, env);
+  if (matched) profile = matched.name;
+  if (!profile && mapping?.profile) profile = String(mapping.profile);
+
+  return {
+    providerName,
+    modelId,
+    apiKey,
+    baseUrl,
+    mapping,
+    profile,
+    matchedProfile: matched ? { name: matched.name, planTier: matched.planTier, type: matched.type } : null,
+    unmatched: Boolean(providerName && apiKey && !profile),
+  };
+}

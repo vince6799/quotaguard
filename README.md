@@ -89,11 +89,17 @@ npm test
     "fiveHour": { "soft": 75, "hard": 85 },
     "weekly": { "soft": 88, "hard": 95 },
     "monthly": { "soft": 0, "hard": 0 }
+  },
+  "limits": { "fiveHour": { "total": 10000 } },
+  "models": {
+    "agent-plan-mid": { "profile": "agent-plan-medium", "limits": { "fiveHour": { "total": 10000 } } }
   }
 }
 ```
 
 - `thresholds` 中 `0` 表示不限制（该窗口不判定也不展示）；env 优先于配置文件
+- `limits` 覆盖 Provider 返回的窗口总上限（如实际订阅 1w AFP 而 arkcli 返回 2000），会按 `used / 新 total` 重算百分比；env：`QG_5H_TOTAL` / `QG_WEEKLY_TOTAL` / `QG_MONTHLY_TOTAL`（别名 `QG_*_LIMIT`）
+- **按实际模型/Provider 解析配额来源**：qg 会读取 Pi 的 `models.json`（或 env `QG_MODEL_PROVIDER` / `QG_MODEL` / `QG_MODEL_API_KEY`）找到当前模型实际使用的 API Key，并与 `~/.arkcli/config.yaml` 中 profile 的 `api_key`/`available_api_keys` 匹配，使用对应 `arkcli usage plan --profile <name>`；匹配不到时不会误用默认 profile 的额度（报错并隐藏状态栏），可在 `models` 中指定 `profile`（或 `allowDefault: true`）。Pi 适配器会在 `model_select`（切换模型）时自动刷新。
 - monthly 启用示例：`"monthly": { "soft": 90, "hard": 95 }`（也可使用键名 `month`）
 - Provider 可用：`volcengine-agent-plan`（别名 `volcengine`）；新 Provider 可调用 `registerProvider()` 扩展
 - 优先级：env `QG_PROVIDER` > 配置文件 `provider` > 默认 `volcengine-agent-plan`

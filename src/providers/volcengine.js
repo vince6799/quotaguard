@@ -123,7 +123,7 @@ export class ProviderError extends Error {
 
 /**
  * 查询当前配额快照。
- * @param {{env?: Record<string,string|undefined>, timeoutMs?: number, callerName?: string, exec?: Function, bin?: string, now?: number}} [opts]
+ * @param {{env?: Record<string,string|undefined>, timeoutMs?: number, callerName?: string, exec?: Function, bin?: string, now?: number, profile?: string}} [opts]
  * @returns {Promise<import("../core/schema.js").QuotaSnapshot>}
  */
 export async function query(opts = {}) {
@@ -131,10 +131,11 @@ export async function query(opts = {}) {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const exec = opts.exec ?? defaultExec;
   const bin = opts.bin ?? resolveArkcliBin(env);
+  const args = opts.profile ? [...ARKCLI_ARGS, "--profile", String(opts.profile)] : [...ARKCLI_ARGS];
 
   let res;
   try {
-    res = await exec(bin, ARKCLI_ARGS, {
+    res = await exec(bin, args, {
       timeout: timeoutMs,
       env: { ...env, ...buildArkcliEnv(env, { callerName: opts.callerName }) },
     });

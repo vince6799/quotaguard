@@ -1,0 +1,242 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import {
+  arkcliConfigPath,
+  findModelMapping,
+  loadArkcliProfiles,
+  loadPiProvider,
+  matchProfileByApiKey,
+  piModelsPath,
+  resolveModelContext,
+} from "../src/core/model-context.js";
+import { applyLimits, resolveLimits } from "../src/core/limits.js";
+import { evaluate, formatLine } from "../src/core/policy.js";
+import { query, parseUsageJson, ARKCLI_ARGS } from "../src/providers/volcengine.js";
+import { registerProvider } from "../src/providers/interface.js";
+import { main } from "../src/cli.js";
+
+const readFixture = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+const snap = (name) => parseUsageJson(readFixture(name), 1_700_000_000_000);
+
+function tmpDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function makeEnv() {
+  const dir = tmpDir("qg-model-");
+  const arkcliCfg = path.join(dir, "arkcli-config.yaml");
+  fs.writeFileSync(
+    arkcliCfg,
+    [
+      "lang: zh_cn",
+      "default_profile: agent-plan-small",
+      "profiles:",
+      "  agent-plan-small:",
+      "    tenant: volc",
+      "    api_key: ark-small-key",
+      "    available_api_keys:",
+      "    - ark-small-key",
+      "    plan_tier: small",
+      "    type: agent-plan",
+      "  agent-plan-medium:",
+      "    tenant: volc",
+      "    api_key: ark-medium-key",
+      "    available_api_keys:",
+      "    - ark-medium-key",
+      "    - ark-medium-extra",
+      "    plan_tier: medium",
+      "    type: agent-plan",
+      "  platform_cn:",
+      "    type: platform",
+      "",
+    ].join("\n"),
+  );
+  const piModels = path.join(dir, "models.json");
+  fs.writeFileSync(
+    piModels,
+    JSON.stringify({
+      providers: {
+        "agent-plan": {
+          apiKey: "ark-small-key",
+          baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3",
+          models: [{ id: "doubao-seed-2.2-turbo" }],
+        },
+        "agent-plan-mid": {
+          apiKey: "ark-medium-key",
+          baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3",
+          models: [{ id: "deepseek-v4.1-flash-economy" }],
+        },
+      },
+    }),
+  );
+  const constCfg = path.join(dir, "qg-config.json");
+  return { dir, arkcliCfg, piModels, constCfg, env: { QG_ARKCLI_CONFIG: arkcliCfg, QG_PI_MODELS: piModels, HOME: dir } };
+}
+
+function capture() {
+  const out = new PassThrough();
+  const err = new PassThrough();
+  let stdout = "";
+  let stderr = "";
+  out.on("data", (d) => (stdout += d.toString()));
+  err.on("data", (d) => (stderr += d.toString()));
+  return { stdout: out, stderr: err, text: () => ({ stdout, stderr }) };
+}
+
+test("arkcli config 解析与默认路径", () => {
+  const { env } = makeEnv();
+  assert.equal(piModelsPath(env), env.QG_PI_MODELS);
+  assert.equal(arkcliConfigPath(env), env.QG_ARKCLI_CONFIG);
+  assert.match(arkcliConfigPath({ HOME: "/h" }), /\.arkcli\/config\.yaml$/);
+  assert.match(piModelsPath({ HOME: "/h" }), /\.pi\/agent\/models\.json$/);
+
+  const cfg = loadArkcliProfiles(env);
+  assert.equal(cfg.defaultProfile, "agent-plan-small");
+  assert.equal(cfg.profiles.length, 3);
+  assert.deepEqual(
+    cfg.profiles.map((p) => [p.name, p.planTier, p.type]),
+    [
+      ["agent-plan-small", "small", "agent-plan"],
+      ["agent-plan-medium", "medium", "agent-plan"],
+      ["platform_cn", null, "platform"],
+    ],
+  );
+  assert.deepEqual(cfg.profiles[1].keys, ["ark-medium-key", "ark-medium-extra"]);
+
+  assert.equal(matchProfileByApiKey("ark-medium-extra", env)?.name, "agent-plan-medium");
+  assert.equal(matchProfileByApiKey("ark-unknown", env), null);
+});
+
+test("resolveModelContext：Pi 实际模型 Provider 的 Key 匹配到对应 profile", () => {
+  const { env } = makeEnv();
+  const ctx = resolveModelContext({ env: { ...env, PI_PROVIDER: "agent-plan-mid", PI_MODEL: "deepseek-v4.1-flash-economy" } });
+  assert.equal(ctx.providerName, "agent-plan-mid");
+  assert.equal(ctx.modelId, "deepseek-v4.1-flash-economy");
+  assert.equal(ctx.profile, "agent-plan-medium");
+  assert.equal(ctx.matchedProfile.planTier, "medium");
+  assert.equal(ctx.unmatched, false);
+  assert.equal(ctx.apiKey, "ark-medium-key");
+
+  // 小档位 provider → small profile
+  const small = resolveModelContext({ env: { ...env, PI_PROVIDER: "agent-plan", PI_MODEL: "doubao-seed-2.2-turbo" } });
+  assert.equal(small.profile, "agent-plan-small");
+  assert.equal(small.matchedProfile.planTier, "small");
+});
+
+test("resolveModelContext：未匹配到 profile 时标记 unmatched，配置映射可指定 profile/limits", () => {
+  const { env } = makeEnv();
+  const unknownEnv = { ...env, QG_MODEL_PROVIDER: "agent-plan-mid", QG_MODEL_API_KEY: "ark-nobody-key" };
+  const ctx = resolveModelContext({ env: unknownEnv });
+  assert.equal(ctx.unmatched, true);
+  assert.equal(ctx.profile, null);
+
+  const mapped = resolveModelContext({
+    env: unknownEnv,
+    config: {
+      models: {
+        "agent-plan-mid/deepseek-v4.1-flash-economy": {
+          profile: "agent-plan-medium",
+          limits: { fiveHour: { total: 10000 } },
+        },
+      },
+    },
+    model: "deepseek-v4.1-flash-economy",
+  });
+  assert.equal(mapped.profile, "agent-plan-medium");
+  assert.equal(mapped.unmatched, false);
+  assert.deepEqual(mapped.mapping.limits, { fiveHour: { total: 10000 } });
+
+  assert.deepEqual(findModelMapping({ "provider/model": { a: 1 } }, "provider", "model"), { a: 1 });
+  assert.deepEqual(findModelMapping({ provider: { b: 2 } }, "provider", "model"), { b: 2 });
+  assert.equal(findModelMapping(null, "p", "m"), null);
+});
+
+test("limits：env 优先于配置，别名与非法值", () => {
+  assert.deepEqual(resolveLimits({ QG_5H_TOTAL: "10000", QG_WEEKLY_TOTAL: "35000" }), {
+    fiveHour: 10000,
+    weekly: 35000,
+    monthly: null,
+  });
+  assert.deepEqual(resolveLimits({ QG_MONTH_TOTAL: "100000" }), { fiveHour: null, weekly: null, monthly: 100000 });
+  assert.deepEqual(
+    resolveLimits({ QG_5H_TOTAL: "bad" }, { fiveHour: { total: 10000 }, weekly: 35000, month: 100000 }),
+    { fiveHour: 10000, weekly: 35000, monthly: 100000 },
+  );
+  assert.deepEqual(resolveLimits({ QG_5H_LIMIT: "9000" }, { fiveHour: 10000 }), { fiveHour: 9000, weekly: null, monthly: null });
+  assert.deepEqual(resolveLimits({ QG_5H_TOTAL: "0" }, { fiveHour: 10000 }), { fiveHour: 10000, weekly: null, monthly: null });
+});
+
+test("limits：applyLimits 按新 total 重算 percent（1w 限制场景）", () => {
+  const raw = snap("hard.json"); // 5h 1740/2000 = 87%
+  const limited = applyLimits(raw, { fiveHour: 10000, weekly: null, monthly: null });
+  assert.equal(limited.periods.fiveHour.total, 10000);
+  assert.equal(limited.periods.fiveHour.used, 1740);
+  assert.equal(limited.periods.fiveHour.percent, 17.4);
+  assert.equal(raw.periods.fiveHour.total, 2000, "不得修改原始快照");
+
+  const policy = evaluate(limited, { env: {} });
+  assert.equal(policy.level, "ok");
+  assert.equal(policy.exitCode, 0);
+  assert.equal(formatLine(limited, policy), "QG 5h 17% (1740/10000) · wk 60%");
+
+  // 无 used 时按旧百分比推算
+  const pctOnly = {
+    provider: "p",
+    tier: "?",
+    periods: { fiveHour: { label: "5h", total: 2000, percent: 50 }, weekly: null, monthly: null },
+    fetchedAt: 0,
+  };
+  const rec = applyLimits(pctOnly, { fiveHour: 10000, weekly: null, monthly: null });
+  assert.equal(rec.periods.fiveHour.used, 1000);
+  assert.equal(rec.periods.fiveHour.percent, 10);
+});
+
+test("volcengine query: 指定 profile 时传入 --profile", async () => {
+  let captured;
+  const exec = async (bin, args, opts) => {
+    captured = { bin, args, opts };
+    return { stdout: readFixture("ok.json"), stderr: "" };
+  };
+  await query({ env: {}, exec, bin: "arkcli", profile: "agent-plan-medium" });
+  assert.deepEqual(captured.args, [...ARKCLI_ARGS, "--profile", "agent-plan-medium"]);
+});
+
+test("cli: 实际模型 Key 未匹配 profile → 报错退出 1（不展示错误订阅额度）", async () => {
+  const { env } = makeEnv();
+  const io = capture();
+  const code = await main(["check"], {
+    ...io,
+    env: { ...env, QG_MODEL_PROVIDER: "agent-plan-mid", QG_MODEL_API_KEY: "ark-unknown-key" },
+  });
+  assert.equal(code, 1);
+  assert.match(io.text().stderr, /未匹配到任何 arkcli profile/);
+  assert.match(io.text().stderr, /agent-plan-mid/);
+});
+
+test("cli: 通过 provider + limits 覆盖按 1w 重算（模拟 medium 订阅额度）", async () => {
+  registerProvider({
+    id: "test-limits-provider",
+    label: "Test limits",
+    query: async () => snap("hard.json"),
+  });
+  const io = capture();
+  const code = await main(["check", "--format", "line"], {
+    ...io,
+    env: { QG_PROVIDER: "test-limits-provider", QG_5H_TOTAL: "10000", QG_CACHE_TTL: "0" },
+  });
+  assert.equal(code, 0);
+  assert.equal(io.text().stdout.trim(), "QG 5h 17% (1740/10000) · wk 60%");
+
+  const io2 = capture();
+  const code2 = await main(["config", "--format", "json"], {
+    ...io2,
+    env: { QG_PROVIDER: "test-limits-provider", QG_5H_TOTAL: "10000" },
+  });
+  assert.equal(code2, 0);
+  const doc = JSON.parse(io2.text().stdout);
+  assert.equal(doc.limits.fiveHour, 10000);
+});

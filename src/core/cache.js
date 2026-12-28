@@ -72,11 +72,12 @@ export async function cachedQuery(provider, opts = {}) {
   const env = opts.env ?? process.env;
   const ttlMs = opts.ttlMs ?? 30_000;
   const now = opts.now ?? Date.now();
+  const cacheId = opts.cacheId ?? provider.id;
   if (ttlMs > 0) {
-    const hit = readFreshCache(provider.id, { env, ttlMs, now });
+    const hit = readFreshCache(cacheId, { env, ttlMs, now });
     if (hit) return hit;
   }
   const snapshot = await provider.query(opts.queryOpts ?? { env });
-  if (ttlMs > 0) writeCache(provider.id, snapshot, { env, now });
+  if (ttlMs > 0) writeCache(cacheId, snapshot, { env, now });
   return snapshot;
 }
