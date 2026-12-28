@@ -110,6 +110,8 @@ test("qg update：npm 全局安装时执行 npm install -g 并重新安装适配
   const globalRoot = path.join(sb.home, "lib/node_modules");
   const npmPkg = path.join(globalRoot, "quotaguard");
   fs.mkdirSync(npmPkg, { recursive: true });
+  fs.symlinkSync(path.join(ROOT, "bin"), path.join(npmPkg, "bin"));
+  fs.symlinkSync(path.join(ROOT, "adapters"), path.join(npmPkg, "adapters"));
   fs.symlinkSync(path.join(ROOT, "scripts"), path.join(npmPkg, "scripts"));
   const { env, logFile } = fakeNpmEnv(sb, globalRoot);
 

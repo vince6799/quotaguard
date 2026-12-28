@@ -13,6 +13,7 @@ import { evaluate, formatDetails, formatLine, resolveThresholds } from "./core/p
 import { cachedQuery } from "./core/cache.js";
 import { configPath, loadConfig, readRawConfig, resolveCacheTtlMs, resolveProviderId, updateConfig, writeRawConfig } from "./core/config.js";
 import { resolveModelContext } from "./core/model-context.js";
+import { detectProviderSubscription, formatDetectedProvider } from "./core/credential-detect.js";
 import { applyLimits, resolveLimits } from "./core/limits.js";
 import { updateQuotaguard } from "./core/update.js";
 import { REPO_ROOT, TEMPLATES_DIR, writeHandover } from "./core/handover.js";
@@ -286,6 +287,14 @@ export async function main(argv, io = {}) {
         ...(ctx.mapping?.limits && typeof ctx.mapping.limits === "object" ? ctx.mapping.limits : {}),
       };
       const lim = resolveLimits(env, Object.keys(mergedLimits).length ? mergedLimits : null);
+      const detectedProvider = detectProviderSubscription({
+        env,
+        providerId: resolveProviderId(env),
+        modelProvider: ctx.providerName,
+        model: ctx.modelId,
+        apiKey: ctx.apiKey,
+        baseUrl: ctx.baseUrl,
+      });
       const data = {
         configFile: file,
         provider: resolveProviderId(env) ?? "volcengine-agent-plan",
@@ -302,6 +311,7 @@ export async function main(argv, io = {}) {
           missingApiKey: ctx.missingApiKey,
           unmatchedReason: ctx.unmatchedReason,
         },
+        detectedProvider,
       };
       if (flags.format === "json") writeOut(stdout, JSON.stringify(data, null, 2));
       else {
@@ -333,6 +343,7 @@ export async function main(argv, io = {}) {
             "modelContext: (no active model detected: QG_MODEL_PROVIDER/PI_PROVIDER not set; run inside Pi or set it explicitly; otherwise the arkcli default profile is used)",
           );
         }
+        writeOut(stdout, formatDetectedProvider(detectedProvider));
         if (!fs.existsSync(file)) writeOut(stdout, "(config file does not exist; using defaults and env)");
       }
       return EXIT_CODE.OK;

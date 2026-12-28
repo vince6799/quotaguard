@@ -62,6 +62,31 @@ export function arkcliConfigPath(env = process.env) {
   return path.join(env.HOME || os.homedir(), ".arkcli", "config.yaml");
 }
 
+export function ompAgentDir(env = process.env) {
+  if (env.QG_OMP_AGENT_DIR) return path.resolve(env.QG_OMP_AGENT_DIR);
+  const home = env.HOME || os.homedir();
+  const rootName = env.PI_CONFIG_DIR || ".omp";
+  const root = path.isAbsolute(rootName) ? rootName : path.join(home, rootName);
+  const profile = env.OMP_PROFILE ?? env.PI_PROFILE;
+  if (profile && profile !== "default") return path.join(root, "profiles", String(profile), "agent");
+  if (env.PI_CODING_AGENT_DIR) return path.resolve(env.PI_CODING_AGENT_DIR);
+  return path.join(root, "agent");
+}
+
+export function ompModelsPath(env = process.env) {
+  if (env.QG_OMP_MODELS) return path.resolve(env.QG_OMP_MODELS);
+  const dir = ompAgentDir(env);
+  for (const name of ["models.yml", "models.yaml", "models.json"]) {
+    const p = path.join(dir, name);
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch {
+      /* ignore */
+    }
+  }
+  return path.join(dir, "models.yml");
+}
+
 function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -81,6 +106,91 @@ export function loadPiProvider(providerName, env = process.env) {
   return {
     name: providerName,
     apiKey: typeof p.apiKey === "string" ? expandPiValue(p.apiKey, env) : "",
+    baseUrl: typeof p.baseUrl === "string" ? expandPiValue(p.baseUrl, env) : "",
+    models: Array.isArray(p.models) ? p.models.map((m) => m?.id).filter(Boolean) : [],
+  };
+}
+
+function stripYamlScalar(raw) {
+  let v = String(raw ?? "").trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    v = v.slice(1, -1);
+  } else {
+    const hash = v.search(/\s#/);
+    if (hash >= 0) v = v.slice(0, hash).trim();
+  }
+  return v;
+}
+
+/** Minimal parser for omp models.yml `providers.<id>.{baseUrl,apiKey}` fields. */
+export function parseOmpProvidersYaml(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  const start = lines.findIndex((l) => /^providers:\s*(#.*)?$/.test(l));
+  if (start < 0) return {};
+  const providers = {};
+  let cur = null;
+  let providerIndent = null;
+  let fieldIndent = null;
+  for (let i = start + 1; i < lines.length; i++) {
+    const raw = lines[i];
+    if (!raw.trim() || /^\s*#/.test(raw)) continue;
+    if (/^\S/.test(raw)) break; // dedent to another root key
+    const indent = raw.match(/^\s*/)[0].length;
+    const line = raw.trim();
+    if (cur === null || indent <= providerIndent) {
+      const m = /^([A-Za-z0-9_.-]+):\s*(#.*)?$/.exec(line);
+      if (!m) {
+        cur = null;
+        continue;
+      }
+      cur = m[1];
+      providerIndent = indent;
+      fieldIndent = null;
+      providers[cur] = {};
+      continue;
+    }
+    if (fieldIndent === null) fieldIndent = indent;
+    if (indent !== fieldIndent) continue;
+    const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (!m) continue;
+    providers[cur][m[1]] = stripYamlScalar(m[2]);
+  }
+  return providers;
+}
+
+function resolveOmpApiKey(raw, env) {
+  const v = String(raw ?? "").trim();
+  if (!v) return "";
+  if (v.startsWith("!") || v.startsWith("$")) return expandPiValue(v, env);
+  // omp models.yml stores the environment variable name (e.g. apiKey: MY_PROVIDER_API_KEY)
+  if (/^[A-Z_][A-Z0-9_]*$/.test(v)) {
+    const resolved = env?.[v];
+    return resolved === undefined ? "" : String(resolved);
+  }
+  return v;
+}
+
+/** Read provider config from omp `models.yml`/`models.yaml`/`models.json`. */
+export function loadOmpProvider(providerName, env = process.env) {
+  if (!providerName) return null;
+  const file = ompModelsPath(env);
+  let doc = null;
+  try {
+    const text = fs.readFileSync(file, "utf8");
+    if (/\.json$/i.test(file)) {
+      const j = JSON.parse(text);
+      doc = j?.providers && typeof j.providers === "object" ? j.providers : null;
+    } else {
+      doc = parseOmpProvidersYaml(text);
+    }
+  } catch {
+    return null;
+  }
+  const p = doc?.[providerName];
+  if (!p || typeof p !== "object") return null;
+  return {
+    name: providerName,
+    apiKey: typeof p.apiKey === "string" ? resolveOmpApiKey(p.apiKey, env) : "",
     baseUrl: typeof p.baseUrl === "string" ? expandPiValue(p.baseUrl, env) : "",
     models: Array.isArray(p.models) ? p.models.map((m) => m?.id).filter(Boolean) : [],
   };
@@ -184,7 +294,7 @@ export function resolveModelContext(opts = {}) {
   const modelId = opts.model || env.QG_MODEL || env.PI_MODEL || null;
   const mapping = findModelMapping(cfg.models, providerName, modelId);
 
-  const piProvider = loadPiProvider(providerName, env);
+  const piProvider = loadPiProvider(providerName, env) ?? loadOmpProvider(providerName, env);
   const apiKey = env.QG_MODEL_API_KEY || piProvider?.apiKey || "";
   const baseUrl = env.QG_MODEL_BASE_URL || piProvider?.baseUrl || "";
 

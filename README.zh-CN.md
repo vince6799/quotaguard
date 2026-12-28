@@ -59,7 +59,7 @@ npm test                        # 单元测试（无需联网 / arkcli）
 
 | 选项 | 说明 |
 | :--- | :--- |
-| `--target <list>` | 目标 Agent，逗号分隔或重复指定：`pi`、`claude`、`codex`；不传时自动探测（`~/.pi/agent`/`pi`、`~/.claude`/`claude`、`~/.codex`/`codex`），都未探测到时默认 `pi,claude,codex` |
+| `--target <list>` | 目标 Agent，逗号分隔或重复指定：`pi`、`claude`、`codex`、`omp`；不传时自动探测（`~/.pi/agent`/`pi`、`~/.claude`/`claude`、`~/.codex`/`codex`、`~/.omp/agent`/`omp`），都未探测到时默认 `pi,claude,codex,omp` |
 | `--copy` | 适配器复制模式（默认） |
 | `--symlink` | 适配器软链接到仓库文件（仓库更新后自动生效） |
 | `--global` | 全局作用域（默认）：写入 `~/.pi/agent/extensions/`、`~/.claude/`、`~/.codex/` |
@@ -73,8 +73,8 @@ npm test                        # 单元测试（无需联网 / arkcli）
 安装行为：
 
 - 始终创建 CLI 软链接：`$BIN_DIR/qg -> <仓库>/bin/qg.js`（`$BIN_DIR` 默认 `~/.local/bin`）
-- 适配器路径（global）：`~/.pi/agent/extensions/quotaguard.ts`、`~/.claude/statusline.sh`、`~/.claude/hooks/qg-gate.cjs`、`~/.codex/qg-check.sh`
-- 适配器路径（project）：`$PWD/.pi/extensions/quotaguard.ts`、`$PWD/.claude/statusline.sh`、`$PWD/.claude/hooks/qg-gate.cjs`、`$PWD/.codex/qg-check.sh`
+- 适配器路径（global）：`~/.pi/agent/extensions/quotaguard.ts`、`~/.claude/statusline.sh`、`~/.claude/hooks/qg-gate.cjs`、`~/.codex/qg-check.sh`、`~/.omp/agent/extensions/quotaguard.ts`（omp agent 目录尊重 `PI_CONFIG_DIR`、命名 profile 与 `PI_CODING_AGENT_DIR`）
+- 适配器路径（project）：`$PWD/.pi/extensions/quotaguard.ts`、`$PWD/.claude/statusline.sh`、`$PWD/.claude/hooks/qg-gate.cjs`、`$PWD/.codex/qg-check.sh`、`$PWD/.omp/extensions/quotaguard.ts`
 - 安装参数保存到 `~/.config/quotaguard/install.json`（尊重 `XDG_CONFIG_HOME`）：`targets`、`mode`、`scope`、`projectDir`（仅 project）、`binDir`、`withRules`、`mergeSettings`，供 `qg update` 复用
 - 结束时会检查并告警：Node < 20、缺少 `arkcli`、`$BIN_DIR` 不在 `PATH`（需加入 PATH 或设置 `QG_BIN=$BIN_DIR/qg`）；`jq` 可选（qg 自身解析 JSON）
 - 安装器不会自动登录 `arkcli`；首次使用前先在终端完成 `arkcli auth login`（Pi 适配器在 key 未匹配到 profile 时可自动触发 SSO，见下文）
@@ -228,6 +228,11 @@ qg thresholds reset mo                         # 仅删除某个窗口的 thresh
   - `statusline.sh` 执行 `qg check --format line`：查询失败输出 `QG ?`；无配额限制输出空字符串
   - `qg-gate.cjs` 作为 `UserPromptSubmit` hook：读取 stdin 事件，执行 `qg check --format json`，soft/hard 时通过 `hookSpecificOutput.additionalContext`（或 `systemMessage`）注入停工约束；查询失败静默退出 0；`QG_HOOK_BLOCK=1` 且 hard 时退出 2 阻断
   - 若原已有 `statusLine`：`--merge-settings` 会把原命令保存到 `quotaguard-statusline.orig`，生成 `quotaguard-statusline.sh` 包装脚本（先输出原内容，再以新行追加 QG 状态）；重复安装只更新 wrapper，不重复追加；卸载时恢复原 `statusLine`
+- **omp（Oh My Pi）**：`~/.omp/agent/extensions/quotaguard.ts`（项目级 `$PWD/.omp/extensions/quotaguard.ts`；尊重 `PI_CONFIG_DIR`、`OMP_PROFILE`/`PI_PROFILE` 命名 profile 与 `PI_CODING_AGENT_DIR`）
+  - 提供 `/qg` 命令与 footer 状态键 `qg`，显示规则同 Pi
+  - 刷新时机：`session_start`、`session_switch`、`turn_end`、`tool_execution_end`、`agent_end`、每 60s；omp 没有 `model_select` 事件，适配器在刷新触发时检测模型/Provider 变化并立即按新模型重新查询
+  - 通过 omp 的 model registry 解析认证（有 `getProviderAuth` 时用它，否则用 `getApiKeyForProvider` / `getApiKeyWithCredentialForProvider` 与 `getProviderBaseUrl`），并回退读取 omp `models.yml`（`providers.<id>.apiKey` 环境变量引用、`baseUrl`）解析模型上下文
+  - 未认证时同样自动给出火山 SSO 认证链接；安装后在 omp 中执行 `/reload`
 - **Codex**：`~/.codex/qg-check.sh`（项目级 `$PWD/.codex/qg-check.sh`）
   - 用法 `./.codex/qg-check.sh [--quiet]`：内部执行 `qg check --format line`，退出码同 `qg check`（0/2/3/1）
   - 正常输出一行 `QG ... (level=...)`；soft/hard 追加 ACTION 提示；查询失败输出 `QG ? (query failed)` 并退出 1（`--quiet` 静默）；无配额限制静默退出 0
@@ -314,12 +319,14 @@ cd <项目目录>
 `--uninstall` 实际清理的内容：
 
 - Pi：删除 `quotaguard.ts`（global `~/.pi/agent/extensions/` 或项目 `.pi/extensions/`）→ Pi 中执行 `/reload` 生效
+- omp：删除 `quotaguard.ts`（global 当前 omp agent 目录 `extensions/`，默认 `~/.omp/agent/extensions/`，或项目 `.omp/extensions/`）→ omp 中执行 `/reload` 生效
 - Claude：
   - 删除 `statusline.sh`、`quotaguard-statusline.sh`、`quotaguard-statusline.orig`、`hooks/qg-gate.cjs`
   - 若 `settings.json` 的 `statusLine.command` 正指向 `quotaguard-statusline.sh`：用 `quotaguard-statusline.orig` 里的原命令恢复；若指向 `statusline.sh`：删除 `statusLine` 字段
   - 从 `hooks.UserPromptSubmit` 中移除 command 为本 hook 的条目（保留其他 hook；空的 UserPromptSubmit/hooks 字段会删除）
   - 修改设置时写一份 `settings.json.bak`
 - Codex：删除 `qg-check.sh`
+- omp：适配器文件随 omp 目标一起删除（见上）
 - 删除 `~/.config/quotaguard/install.json`（尊重 `XDG_CONFIG_HOME`）
 - 若 `$BIN_DIR/qg` 是符号链接且指向当前仓库的 `bin/qg.js`（或 `bin/qg`），删除它；否则保留并提示 `kept ... (not managed by this repo)`（例如用了其他 `--bin-dir` 或已切换仓库路径）
 
@@ -409,6 +416,7 @@ src/providers/volcengine.js  # arkcli usage plan 查询与解析
 adapters/pi/quotaguard.ts    # Pi footer 扩展（/qg、自动 SSO）
 adapters/claude/             # statusline.sh + hooks/qg-gate.cjs + rules-snippet.md
 adapters/codex/              # agents-snippet.md + qg-check.sh
+adapters/omp/quotaguard.ts   # omp（Oh My Pi）footer 扩展（/qg、自动 SSO）
 templates/                   # AGENT_RULES.md / HANDOVER.md 模板
 scripts/install.sh           # 跨 Agent 安装/更新/卸载、bootstrap
 test/                        # 单元测试与 mock 数据

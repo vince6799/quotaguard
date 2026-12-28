@@ -11,6 +11,10 @@ import {
   loadArkcliProfiles,
   loadPiProvider,
   matchProfileByApiKey,
+  ompAgentDir,
+  ompModelsPath,
+  parseOmpProvidersYaml,
+  loadOmpProvider,
   piModelsPath,
   resolveModelContext,
 } from "../src/core/model-context.js";
@@ -308,4 +312,48 @@ test("cli: 通过 provider + limits 覆盖按 1w 重算（模拟 medium 订阅�
   assert.equal(code2, 0);
   const doc = JSON.parse(io2.text().stdout);
   assert.equal(doc.limits.fiveHour, 10000);
+});
+
+
+test("omp 模型配置：agent 目录解析与 models.yml provider 解析", () => {
+  const { dir, arkcliCfg } = makeEnv();
+  // ompAgentDir 优先级
+  assert.equal(ompAgentDir({ HOME: "/h" }), "/h/.omp/agent");
+  assert.equal(ompAgentDir({ HOME: "/h", PI_CONFIG_DIR: ".omp-alt" }), "/h/.omp-alt/agent");
+  assert.equal(ompAgentDir({ HOME: "/h", OMP_PROFILE: "work" }), "/h/.omp/profiles/work/agent");
+  assert.equal(ompAgentDir({ HOME: "/h", PI_CODING_AGENT_DIR: "/custom/agent" }), "/custom/agent");
+  assert.equal(ompAgentDir({ HOME: "/h", OMP_PROFILE: "work", PI_CODING_AGENT_DIR: "/custom/agent" }), "/h/.omp/profiles/work/agent");
+
+  const ompDir = path.join(dir, ".omp/agent");
+  fs.mkdirSync(ompDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(ompDir, "models.yml"),
+    [
+      "providers:",
+      "   omp-agent-plan:",
+      "      baseUrl: https://ark.cn-beijing.volces.com/api/plan/v3",
+      "      apiKey: OMP_TEST_API_KEY",
+      "      models:",
+      "         - id: deepseek-v4.1-flash-economy",
+      "   omp-literal:",
+      "      baseUrl: https://example.com/v1",
+      "      apiKey: ark-medium-extra",
+      "",
+    ].join("\n"),
+  );
+  const env = { HOME: dir, QG_ARKCLI_CONFIG: arkcliCfg, OMP_TEST_API_KEY: "ark-medium-key" };
+  assert.equal(ompModelsPath(env), path.join(ompDir, "models.yml"));
+  const parsed = parseOmpProvidersYaml(fs.readFileSync(ompModelsPath(env), "utf8"));
+  assert.equal(parsed["omp-agent-plan"].apiKey, "OMP_TEST_API_KEY");
+
+  const loaded = loadOmpProvider("omp-agent-plan", env);
+  assert.equal(loaded.apiKey, "ark-medium-key");
+  assert.equal(loaded.baseUrl, "https://ark.cn-beijing.volces.com/api/plan/v3");
+  assert.equal(loadOmpProvider("omp-literal", env).apiKey, "ark-medium-extra");
+
+  const ctx = resolveModelContext({ env: { ...env, PI_PROVIDER: "omp-agent-plan", PI_MODEL: "deepseek-v4.1-flash-economy" } });
+  assert.equal(ctx.providerName, "omp-agent-plan");
+  assert.equal(ctx.apiKey, "ark-medium-key");
+  assert.equal(ctx.profile, "agent-plan-medium");
+  assert.equal(ctx.unmatched, false);
 });

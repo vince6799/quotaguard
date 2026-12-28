@@ -13,6 +13,7 @@ function sandboxEnv(extra = {}) {
   const piAgent = path.join(home, ".pi/agent");
   const claude = path.join(home, ".claude");
   const codex = path.join(home, ".codex");
+  const omp = path.join(home, ".omp/agent");
   const bin = path.join(home, ".local/bin");
   upsertSettings(claude);
   return {
@@ -20,6 +21,7 @@ function sandboxEnv(extra = {}) {
     piAgent,
     claude,
     codex,
+    omp,
     bin,
     env: {
       ...process.env,
@@ -27,6 +29,7 @@ function sandboxEnv(extra = {}) {
       PI_AGENT_DIR: piAgent,
       CLAUDE_CONFIG_DIR: claude,
       CODEX_HOME: codex,
+      QG_OMP_AGENT_DIR: omp,
       QG_BIN_DIR: bin,
       ...extra,
     },
@@ -255,4 +258,35 @@ test("install.sh: 自动检测到已安装 Agent", () => {
   assert.ok(exists(path.join(sb.piAgent, "extensions/quotaguard.ts")));
   assert.ok(exists(path.join(sb.claude, "statusline.sh")));
   assert.ok(!exists(path.join(sb.codex, "qg-check.sh")));
+});
+
+
+test("install.sh: omp 全局安装、项目级安装与卸载", () => {
+  const sb = sandboxEnv();
+  const r = run(["--target", "omp"], sb.env);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(exists(path.join(sb.omp, "extensions/quotaguard.ts")));
+  const content = fs.readFileSync(path.join(sb.omp, "extensions/quotaguard.ts"), "utf8");
+  assert.match(content, /@oh-my-pi\/pi-coding-agent/);
+
+  // 卸载
+  const u = run(["--uninstall", "--target", "omp"], sb.env);
+  assert.equal(u.status, 0, u.stderr);
+  assert.ok(!exists(path.join(sb.omp, "extensions/quotaguard.ts")));
+
+  // 项目级安装到 .omp/extensions
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "qg-omp-proj-"));
+  const p = run(["--target", "omp", "--project"], sb.env, project);
+  assert.equal(p.status, 0, p.stderr);
+  assert.ok(fs.existsSync(path.join(project, ".omp/extensions/quotaguard.ts")));
+});
+
+test("install.sh: 自动探测 omp（存在 ~/.omp/agent 时）", () => {
+  const sb = sandboxEnv();
+  fs.mkdirSync(sb.omp, { recursive: true });
+  // 仅 claude 与 omp 可探测（sandbox 已创建 .claude，其余不存在）
+  const r = run([], sb.env);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /detected targets: .*omp/);
+  assert.ok(exists(path.join(sb.omp, "extensions/quotaguard.ts")));
 });

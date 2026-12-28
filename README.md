@@ -56,7 +56,7 @@ npm test                        # unit tests (no network / arkcli needed)
 
 | Option | Description |
 | :--- | :--- |
-| `--target <list>` | Target agents, comma-separated or repeated: `pi`, `claude`, `codex`; auto-detects (`~/.pi/agent`/`pi`, `~/.claude`/`claude`, `~/.codex`/`codex`) when omitted, defaults to `pi,claude,codex` if none detected |
+| `--target <list>` | Target agents, comma-separated or repeated: `pi`, `claude`, `codex`, `omp`; auto-detects (`~/.pi/agent`/`pi`, `~/.claude`/`claude`, `~/.codex`/`codex`, `~/.omp/agent`/`omp`) when omitted, defaults to `pi,claude,codex,omp` if none detected |
 | `--copy` | Copy adapters (default) |
 | `--symlink` | Symlink adapters to repo files (updates automatically with the repo) |
 | `--global` | Global scope (default): writes to `~/.pi/agent/extensions/`, `~/.claude/`, `~/.codex/` |
@@ -70,8 +70,8 @@ npm test                        # unit tests (no network / arkcli needed)
 Install behavior:
 
 - Always creates the CLI symlink: `$BIN_DIR/qg -> <repo>/bin/qg.js` (`$BIN_DIR` defaults to `~/.local/bin`)
-- Adapter paths (global): `~/.pi/agent/extensions/quotaguard.ts`, `~/.claude/statusline.sh`, `~/.claude/hooks/qg-gate.cjs`, `~/.codex/qg-check.sh`
-- Adapter paths (project): `$PWD/.pi/extensions/quotaguard.ts`, `$PWD/.claude/statusline.sh`, `$PWD/.claude/hooks/qg-gate.cjs`, `$PWD/.codex/qg-check.sh`
+- Adapter paths (global): `~/.pi/agent/extensions/quotaguard.ts`, `~/.claude/statusline.sh`, `~/.claude/hooks/qg-gate.cjs`, `~/.codex/qg-check.sh`, `~/.omp/agent/extensions/quotaguard.ts` (omp agent dir respects `PI_CONFIG_DIR`, named profiles and `PI_CODING_AGENT_DIR`)
+- Adapter paths (project): `$PWD/.pi/extensions/quotaguard.ts`, `$PWD/.claude/statusline.sh`, `$PWD/.claude/hooks/qg-gate.cjs`, `$PWD/.codex/qg-check.sh`, `$PWD/.omp/extensions/quotaguard.ts`
 - Install parameters are saved to `~/.config/quotaguard/install.json` (respects `XDG_CONFIG_HOME`): `targets`, `mode`, `scope`, `projectDir` (project only), `binDir`, `withRules`, `mergeSettings`, reused by `qg update`
 - Runs environment checks and warns about: Node < 20, missing `arkcli`, `$BIN_DIR` not in `PATH` (add it or set `QG_BIN=$BIN_DIR/qg`); `jq` is optional (qg parses JSON itself)
 - The installer never logs into `arkcli`; run `arkcli auth login` in a terminal before first use (the Pi adapter can auto-trigger SSO when the key matches no profile, see below)
@@ -225,6 +225,11 @@ Behavior in each agent after installation:
   - `statusline.sh` runs `qg check --format line`: prints `QG ?` on query failure and nothing when there are no quota limits
   - `qg-gate.cjs` as a `UserPromptSubmit` hook: reads the stdin event, runs `qg check --format json`, and for soft/hard injects stop constraints via `hookSpecificOutput.additionalContext` (or `systemMessage`); silently exits 0 on query failure; with `QG_HOOK_BLOCK=1` and hard it exits 2 to block
   - If a `statusLine` already exists: `--merge-settings` saves the original command to `quotaguard-statusline.orig` and generates the `quotaguard-statusline.sh` wrapper (prints original output first, then appends QG status on a new line); reinstalls only update the wrapper and never duplicate lines; uninstall restores the original `statusLine`
+- **omp (Oh My Pi)**: `~/.omp/agent/extensions/quotaguard.ts` (project: `$PWD/.omp/extensions/quotaguard.ts`; respects `PI_CONFIG_DIR`, `OMP_PROFILE`/`PI_PROFILE` named profiles and `PI_CODING_AGENT_DIR`)
+  - Extension command `/qg` and footer status key `qg`, same display rules as Pi
+  - Refresh triggers: `session_start`, `session_switch`, `turn_end`, `tool_execution_end`, `agent_end`, every 60s; omp has no `model_select` event, so the adapter detects model/provider changes on refresh triggers and requeries immediately
+  - Resolves provider auth through omp's model registry (`getProviderAuth` when present, otherwise `getApiKeyForProvider` / `getApiKeyWithCredentialForProvider`, plus `getProviderBaseUrl`) and falls back to omp `models.yml` (`providers.<id>.apiKey` env-var references, `baseUrl`) for model context
+  - Same automatic Volcengine SSO link flow when unauthenticated; run `/reload` in omp after installation
 - **Codex**: `~/.codex/qg-check.sh` (project: `$PWD/.codex/qg-check.sh`)
   - Usage `./.codex/qg-check.sh [--quiet]`: runs `qg check --format line`, exit code same as `qg check` (0/2/3/1)
   - Normal output is one line `QG ... (level=...)`; soft/hard append an ACTION line; query failure prints `QG ? (query failed)` and exits 1 (`--quiet` silences it); no quota limits exits 0 silently
@@ -311,12 +316,14 @@ cd <project dir>
 What `--uninstall` actually removes:
 
 - Pi: deletes `quotaguard.ts` (global `~/.pi/agent/extensions/` or project `.pi/extensions/`) → run `/reload` in Pi
+- omp: deletes `quotaguard.ts` (global active omp agent dir `extensions/`, default `~/.omp/agent/extensions/`, or project `.omp/extensions/`) → run `/reload` in omp
 - Claude:
   - Deletes `statusline.sh`, `quotaguard-statusline.sh`, `quotaguard-statusline.orig`, `hooks/qg-gate.cjs`
   - If `settings.json` `statusLine.command` points to `quotaguard-statusline.sh`: restores the original command from `quotaguard-statusline.orig`; if it points to `statusline.sh`: deletes the `statusLine` field
   - Removes the entry whose command is this hook from `hooks.UserPromptSubmit` (other hooks kept; empty UserPromptSubmit/hooks fields removed)
   - Writes `settings.json.bak` when settings are modified
 - Codex: deletes `qg-check.sh`
+- omp: adapter file removed with the omp target (see above)
 - Deletes `~/.config/quotaguard/install.json` (respects `XDG_CONFIG_HOME`)
 - If `$BIN_DIR/qg` is a symlink pointing to this repo's `bin/qg.js` (or `bin/qg`), deletes it; otherwise keeps it and prints `kept ... (not managed by this repo)` (e.g. custom `--bin-dir` or repo moved)
 
@@ -406,6 +413,7 @@ src/providers/volcengine.js  # arkcli usage plan query and parsing
 adapters/pi/quotaguard.ts    # Pi footer extension (/qg, auto SSO)
 adapters/claude/             # statusline.sh + hooks/qg-gate.cjs + rules-snippet.md
 adapters/codex/              # agents-snippet.md + qg-check.sh
+adapters/omp/quotaguard.ts   # omp (Oh My Pi) footer extension (/qg, auto SSO)
 templates/                   # AGENT_RULES.md / HANDOVER.md templates
 scripts/install.sh           # cross-agent install/update/uninstall, bootstrap
 test/                        # unit tests and mock data

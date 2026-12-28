@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# quotaguard unified cross-agent install / uninstall script.
+# quotaguard unified cross-agent install / uninstall script (pi, claude, codex, omp).
 #
 # 用法:
 #   ./scripts/install.sh                          # 自动检测已安装 Agent 并安装（copy、global）
@@ -50,12 +50,12 @@ STATE_FILE="$STATE_DIR/install.json"
 
 usage() {
     cat <<'USAGE'
-quotaguard unified cross-agent install / uninstall script.
+quotaguard unified cross-agent install / uninstall script (pi, claude, codex, omp).
 
 Usage:
   ./scripts/install.sh                          # auto-detect installed agents and install (copy, global)
   ./scripts/install.sh --target pi,claude --symlink
-  ./scripts/install.sh --project                # install into the current repo's .pi/.claude/.codex
+  ./scripts/install.sh --project                # install into the current repo's .pi/.claude/.codex/.omp
   ./scripts/install.sh --project --with-rules   # also inject AGENT_RULES.md / HANDOVER.md templates and rule snippets
   ./scripts/install.sh --uninstall --target pi,claude
 
@@ -66,7 +66,7 @@ Install directly from GitHub (no clone needed; pulls the repo into ${QG_HOME:-~/
   QG_REPO_URL=<git-url> / QG_TARBALL_URL=<tar.gz-url> / QG_PREFER_TARBALL=1 for mirrors or offline packages.
 
 Options:
-  --target <list>     Target agents, comma-separated: pi,claude,codex (repeatable)
+  --target <list>     Target agents, comma-separated: pi,claude,codex,omp (repeatable)
   --symlink           Symlink mode (updates with git pull); default copy
   --copy              Copy mode (default)
   --project           Project-level install (current directory)
@@ -163,6 +163,30 @@ if [ "$UPDATE" = "1" ]; then
     exec bash "$REPO_DIR/scripts/install.sh" ${NEW_ARGS[@]+"${NEW_ARGS[@]}"}
 fi
 
+# omp (Oh My Pi) active agent directory: QG_OMP_AGENT_DIR > named profile > PI_CODING_AGENT_DIR > ~/.omp/agent
+resolve_omp_agent_dir() {
+    if [ -n "${QG_OMP_AGENT_DIR:-}" ]; then
+        printf '%s' "$QG_OMP_AGENT_DIR"
+        return
+    fi
+    local root_name="${PI_CONFIG_DIR:-.omp}"
+    local root="$HOME/$root_name"
+    case "$root_name" in
+        /*) root="$root_name" ;;
+    esac
+    local profile="${OMP_PROFILE:-${PI_PROFILE:-}}"
+    if [ -n "$profile" ] && [ "$profile" != "default" ]; then
+        printf '%s' "$root/profiles/$profile/agent"
+        return
+    fi
+    if [ -n "${PI_CODING_AGENT_DIR:-}" ]; then
+        printf '%s' "$PI_CODING_AGENT_DIR"
+        return
+    fi
+    printf '%s' "$root/agent"
+}
+OMP_AGENT_RESOLVED="$(resolve_omp_agent_dir)"
+
 if [ -z "$TARGETS" ]; then
     detected=""
     if [ -d "${PI_AGENT_DIR:-$HOME/.pi/agent}" ] || command -v pi >/dev/null 2>&1; then
@@ -174,9 +198,12 @@ if [ -z "$TARGETS" ]; then
     if [ -d "${CODEX_HOME:-$HOME/.codex}" ] || command -v codex >/dev/null 2>&1; then
         detected="${detected:+$detected,}codex"
     fi
+    if [ -d "$OMP_AGENT_RESOLVED" ] || [ -d "$HOME/.omp" ] || command -v omp >/dev/null 2>&1; then
+        detected="${detected:+$detected,}omp"
+    fi
     if [ -z "$detected" ]; then
-        echo "No installed agents detected; installing for all targets: pi,claude,codex" >&2
-        detected="pi,claude,codex"
+        echo "No installed agents detected; installing for all targets: pi,claude,codex,omp" >&2
+        detected="pi,claude,codex,omp"
     fi
     TARGETS="$detected"
     echo "detected targets: $TARGETS"
@@ -187,10 +214,12 @@ if [ "$SCOPE" = "project" ]; then
     PI_DIR="$PWD/.pi/extensions"
     CLAUDE_DIR="$PWD/.claude"
     CODEX_DIR="$PWD/.codex"
+    OMP_DIR="$PWD/.omp/extensions"
 else
     PI_DIR="${PI_AGENT_DIR:-$HOME/.pi/agent}/extensions"
     CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
     CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+    OMP_DIR="$OMP_AGENT_RESOLVED/extensions"
 fi
 
 install_file() {
@@ -270,6 +299,7 @@ if (changed) {
                 remove_file "$CLAUDE_DIR/hooks/qg-gate.cjs"
                 ;;
             codex) remove_file "$CODEX_DIR/qg-check.sh" ;;
+            omp) remove_file "$OMP_DIR/quotaguard.ts" ;;
             *) echo "unknown target: $t" >&2 ;;
         esac
     done
@@ -293,6 +323,9 @@ for t in ${TARGETS//,/ }; do
     case "$t" in
         pi)
             install_file "$REPO_DIR/adapters/pi/quotaguard.ts" "$PI_DIR/quotaguard.ts"
+            ;;
+        omp)
+            install_file "$REPO_DIR/adapters/omp/quotaguard.ts" "$OMP_DIR/quotaguard.ts"
             ;;
         claude)
             install_file "$REPO_DIR/adapters/claude/statusline.sh" "$CLAUDE_DIR/statusline.sh"
@@ -482,5 +515,6 @@ Next steps:
   - Pi:          run /reload in pi; the footer should show \`QG 5h X% · wk Y%\`; /qg shows details
   - Claude Code: restart the session; statusline shows the one-line quota; UserPromptSubmit hook injects soft/hard constraints
   - Codex:       restart the session; reference the rule snippet in AGENTS.md; run \`$CODEX_DIR/qg-check.sh\` at session start / after each micro-task
+  - omp:         run /reload in omp; the footer should show \`QG 5h X% · wk Y%\`; /qg shows details
   - CLI check:   \`$CLI_DEST check\` (exit 0=ok / 2=soft / 3=hard / 1=error)
 EOF
