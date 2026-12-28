@@ -45,7 +45,9 @@ Statuses are roadmap items, not yet implemented.
 | :--- | :--- | :--- | :--- | :--- |
 | `claude-code-subscription` | Claude Code Pro / Max subscription (Claude Code only; not Anthropic API billing or claude.ai web) | 5h session window + weekly window | Claude Code local subscription/usage data (e.g. cached usage/rate-limit metadata) or an authenticated account usage endpoint; model provider/baseUrl identifies Anthropic | Planned |
 | `codex-subscription` | OpenAI Codex (ChatGPT Plus / Pro) | 5h + weekly rate limits (per model family in upstream) | Codex local session logs / rate-limit snapshots (`~/.codex/sessions/*` may contain `rate_limits`) or Codex account usage endpoint; model provider identifies OpenAI/Codex | Planned |
-| `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | quota windows exposed by Gemini CLI / Code Assist (may be daily or per-model) | Gemini CLI / Code Assist local auth + quota endpoint; map native window(s) to `fiveHour` / `weekly` / `monthly` or extend window definitions | Planned |
+| `google-ai-subscription` | Google AI / Gemini subscription | quota windows exposed by Gemini CLI / Code Assist (may be daily or per-model) | Gemini CLI / Code Assist local auth + quota endpoint; **third-party/other agent integration is not currently supported except Google AI Ultra plan** | Planned (limited: Ultra plan only for other agents) |
+
+Google AI caveat: the Google AI subscription is currently not usable from other agents/tools (outside Google's own Gemini CLI / Code Assist flow) except on the **Google AI Ultra plan**. Keep `google-ai-subscription` disabled/fail-closed for other agents on non-Ultra plans; detect the plan/tier from the auth store and only enable cross-agent quota when it is Ultra. Do not fall back to an API key or Vertex/ADC billing quota.
 
 Implementation notes for these providers:
 

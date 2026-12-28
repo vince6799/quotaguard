@@ -19,7 +19,7 @@ Currently built in: `volcengine-agent-plan` (aliases `volcengine`). Future provi
 | :--- | :--- | :--- | :--- |
 | `claude-code-subscription` | Claude Code Pro / Max subscription (Claude Code only, not Anthropic API billing / claude.ai) | 5h + weekly | Claude Code local usage/rate-limit metadata or authenticated account usage endpoint |
 | `codex-subscription` | OpenAI Codex (ChatGPT Plus / Pro) | 5h + weekly | Codex local session rate-limit snapshots or account usage endpoint |
-| `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | quota windows from Gemini CLI / Code Assist (mapped to 5h/weekly/monthly) | Gemini CLI / Code Assist auth + quota endpoint |
+| `google-ai-subscription` | Google AI / Gemini subscription — **not usable from other agents except Google AI Ultra plan** | quota windows from Gemini CLI / Code Assist (mapped to 5h/weekly/monthly) | Gemini CLI / Code Assist auth + quota endpoint (enable only for Ultra; fail-closed otherwise) |
 
 Providers are pluggable via `registerProvider()` (`{ id, label, query({ env, profile }) -> QuotaSnapshot }`). See [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md) for the contract, layered provider/subscription identification (baseUrl + local credential stores), auth/model-context rules and implementation checklist. `qg config` already reports a `detectedProvider` line (and JSON field) using local credential stores: `~/.arkcli/config.yaml`, `~/.claude/.credentials.json` / `~/.claude.json`, `~/.codex/auth.json` / `config.toml`, `~/.gemini/oauth_creds.json` / `settings.json` and gcloud ADC.
 

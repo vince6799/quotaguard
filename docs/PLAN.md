@@ -254,7 +254,7 @@ quotaguard/
 - 计划 Provider：
   - `claude-code-subscription`（仅 Claude Code Pro / Max 订阅，不含 Anthropic API 计费或 claude.ai 网页版）：5h session + weekly 窗口；数据源候选：Claude Code 本地用量/限流元数据或认证后的账号用量接口。
   - `codex-subscription`（OpenAI Codex / ChatGPT Plus/Pro）：5h + weekly rate limits；数据源候选：Codex 本地会话 rate_limits 快照或账号用量接口。
-  - `google-ai-subscription`（Google AI Pro/Ultra / Gemini Code Assist）：配额窗口可能为 daily/per-model，需要映射到 5h/weekly/monthly 或扩展窗口定义；数据源候选：Gemini CLI / Code Assist 认证与配额接口。
+  - `google-ai-subscription`（Google AI / Gemini 订阅）：配额窗口可能为 daily/per-model，需要映射到 5h/weekly/monthly 或扩展窗口定义；数据源候选：Gemini CLI / Code Assist 认证与配额接口。限制：Google AI 订阅目前不支持接入其他 agent（仅 Google AI Ultra plan 例外），其他 plan 应 fail-closed，不得回退 API key 或 Vertex/ADC 计费配额。
 - 实现要点：新增 `src/providers/<name>.js`，在 `src/providers/interface.js` 注册别名；扩展 `src/core/model-context.js` 将当前 Pi/CLI 模型 provider（anthropic/openai/google）映射到对应账号/凭据；加 mock fixture 与单测；同步 `qg providers`、README、PLAN。
 - 多订阅同时展示仍属 Phase 5 的独立演进；当前缓存按 provider/profile 隔离，策略评估可复用。
 

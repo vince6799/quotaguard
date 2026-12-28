@@ -32,7 +32,7 @@
         <span class="badge"><b>qg</b> CLI · 零运行时依赖</span>
         <span class="badge">Node.js <b>≥ 20</b></span>
         <span class="badge">Provider: <b>volcengine-agent-plan</b></span>
-        <span class="badge">路线图：<b>claude-code-subscription · codex-subscription · google-ai-subscription</b>（计划中）</span>
+        <span class="badge">路线图：<b>claude-code-subscription · codex-subscription · google-ai-subscription (Ultra-plan only for other agents)</b>（计划中）</span>
         <span class="badge">License: <b>MIT</b></span>
       </div>
       <div class="cta">
@@ -73,7 +73,7 @@
           <p>在 Pi 或 omp 切换到未认证 provider 时，提示会标出 provider/model 并给出两个选项（1 自动打开 SSO URL，失败后手动 copy；2 手动 copy），无选择器时回退输入 1/2；<code>/qg-sso</code> 可随时重新登录。</p>
         </div>
       <div class="card"><h3>Provider 识别</h3><p><code>qg config</code> 输出 <code>detectedProvider</code>，按运行时模型上下文、baseUrl 模式与本地凭据存储（arkcli、Claude Code、Codex、Gemini/gcloud ADC）分层识别。详见 <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>。</p></div>
-      <div class="card"><h3>路线图：更多 Provider</h3><p>计划沿用同一 Provider 契约支持：<code>claude-code-subscription</code>（仅 Claude Code Pro/Max 订阅，5h + weekly）、<code>codex-subscription</code>（ChatGPT Codex，5h + weekly）、<code>google-ai-subscription</code>（Google AI / Gemini Code Assist）。详见 <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>。</p></div>
+      <div class="card"><h3>路线图：更多 Provider</h3><p>计划沿用同一 Provider 契约支持：<code>claude-code-subscription</code>（仅 Claude Code Pro/Max 订阅，5h + weekly）、<code>codex-subscription</code>（ChatGPT Codex，5h + weekly）、<code>google-ai-subscription</code>（Google AI / Gemini 订阅；目前不支持接入其他 agent，Google AI Ultra plan 除外）。详见 <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>。</p></div>
 </div>
     </div>
   </section>

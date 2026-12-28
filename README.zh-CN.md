@@ -21,7 +21,7 @@ AI 订阅配额守卫（Quota Guard）：统一查看 Agent Plan 等订阅的多
 | :--- | :--- | :--- | :--- |
 | `claude-code-subscription` | Claude Code Pro / Max 订阅（仅 Claude Code，不含 Anthropic API 计费或 claude.ai 网页版） | 5h + weekly | Claude Code 本地用量/限流元数据，或认证后的账号用量接口 |
 | `codex-subscription` | OpenAI Codex（ChatGPT Plus / Pro） | 5h + weekly | Codex 本地会话 rate_limits 快照，或账号用量接口 |
-| `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | Gemini CLI / Code Assist 的配额窗口（映射到 5h/weekly/monthly） | Gemini CLI / Code Assist 认证 + 配额接口 |
+| `google-ai-subscription` | Google AI / Gemini 订阅 — **目前不支持接入其他 agent（Google AI Ultra plan 除外）** | Gemini CLI / Code Assist 的配额窗口（映射到 5h/weekly/monthly） | Gemini CLI / Code Assist 认证 + 配额接口（仅 Ultra plan 跨 agent 启用，其他 plan fail-closed） |
 
 Provider 通过 `registerProvider()` 插拔（`{ id, label, query({ env, profile }) -> QuotaSnapshot }`）。契约、分层识别（baseUrl + 本地凭据/认证存储）、认证/模型上下文规则与实现清单见 [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md)。`qg config` 已支持输出 `detectedProvider` 行与 JSON 字段：读取本地凭据存储 `~/.arkcli/config.yaml`、`~/.claude/.credentials.json` / `~/.claude.json`、`~/.codex/auth.json` / `config.toml`、`~/.gemini/oauth_creds.json` / `settings.json` 与 gcloud ADC，结合 baseUrl 模式识别订阅。
 
