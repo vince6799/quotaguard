@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# quotaguard 统一跨 Agent 安装 / 卸载脚本。
+#
+# 用法:
+#   ./scripts/install.sh                          # 自动检测已安装 Agent 并安装（copy、global）
+#   ./scripts/install.sh --target pi,claude --symlink
+#   ./scripts/install.sh --project                # 安装到当前仓库 .pi/.claude/.codex
+#   ./scripts/install.sh --project --with-rules   # 同时注入 AGENT_RULES.md / HANDOVER.md 模板与规则片段
+#   ./scripts/install.sh --uninstall --target pi,claude
+#
+# 选项:
+#   --target <list>     目标 Agent，逗号分隔：pi,claude,codex（可重复指定）
+#   --symlink          软链接模式（随 git pull 自动更新）；默认 copy
+#   --copy             复制模式（默认）
+#   --project          项目级安装（当前目录）
+#   --global           全局安装（默认）
+#   --with-rules       注入 docs/AGENT_RULES.md、docs/HANDOVER.md 与 CLAUDE.md/AGENTS.md 规则片段
+#   --merge-settings   自动合并 Claude Code settings.json（先备份 .bak；默认只打印片段）
+#   --bin-dir <dir>    qg CLI 安装目录（默认 ~/.local/bin）
+#   --uninstall        卸载已安装文件
+#   --help
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+MODE="copy"
+SCOPE="global"
+ACTION="install"
+TARGETS=""
+WITH_RULES=0
+MERGE_SETTINGS=0
+BIN_DIR="${QG_BIN_DIR:-$HOME/.local/bin}"
+
+usage() {
+    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --target) TARGETS="${TARGETS:+$TARGETS,}${2:?missing value for --target}"; shift 2 ;;
+        --target=*) TARGETS="${TARGETS:+$TARGETS,}${1#*=}"; shift ;;
+        --symlink) MODE="symlink" ;;
+        --copy) MODE="copy" ;;
+        --project) SCOPE="project" ;;
+        --global) SCOPE="global" ;;
+        --with-rules) WITH_RULES=1 ;;
+        --merge-settings) MERGE_SETTINGS=1 ;;
+        --bin-dir) BIN_DIR="${2:?missing value for --bin-dir}"; shift 2 ;;
+        --bin-dir=*) BIN_DIR="${1#*=}"; shift ;;
+        --uninstall) ACTION="uninstall" ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "unknown argument: $1 (try --help)" >&2; exit 2 ;;
+    esac
+done
+
+if [ -z "$TARGETS" ]; then
+    detected=""
+    [ -d "${PI_AGENT_DIR:-$HOME/.pi/agent}" ] || command -v pi >/dev/null 2>&1 && detected="${detected:+$detected,}pi"
+    [ -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ] || command -v claude >/dev/null 2>&1 && detected="${detected:+$detected,}claude"
+    [ -d "${CODEX_HOME:-$HOME/.codex}" ] || command -v codex >/dev/null 2>&1 && detected="${detected:+$detected,}codex"
+    if [ -z "$detected" ]; then
+        echo "未检测到已安装的 Agent，默认安装到全部目标：pi,claude,codex" >&2
+        detected="pi,claude,codex"
+    fi
+    TARGETS="$detected"
+    echo "detected targets: $TARGETS"
+fi
+
+# --- 路径解析 ---
+if [ "$SCOPE" = "project" ]; then
+    PI_DIR="$PWD/.pi/extensions"
+    CLAUDE_DIR="$PWD/.claude"
+    CODEX_DIR="$PWD/.codex"
+else
+    PI_DIR="${PI_AGENT_DIR:-$HOME/.pi/agent}/extensions"
+    CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+fi
+
+install_file() {
+    local src="$1" dest="$2"
+    mkdir -p "$(dirname "$dest")"
+    if [ "$MODE" = "symlink" ]; then
+        ln -sfn "$src" "$dest"
+    else
+        cp "$src" "$dest"
+    fi
+    case "$dest" in
+        *.sh|*.cjs|qg|*/qg) chmod +x "$dest" 2>/dev/null || true ;;
+    esac
+    printf 'installed (%s): %s -> %s\n' "$MODE" "$dest" "$src"
+}
+
+remove_file() {
+    local dest="$1"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        rm -f "$dest"
+        echo "removed: $dest"
+    else
+        echo "not installed: $dest"
+    fi
+}
+
+# --- qg CLI 安装（始终指向本仓库 bin/qg.js） ---
+CLI_DEST="$BIN_DIR/qg"
+
+if [ "$ACTION" = "uninstall" ]; then
+    for t in ${TARGETS//,/ }; do
+        case "$t" in
+            pi) remove_file "$PI_DIR/quotaguard.ts" ;;
+            claude)
+                remove_file "$CLAUDE_DIR/statusline.sh"
+                remove_file "$CLAUDE_DIR/hooks/qg-gate.cjs"
+                ;;
+            codex) remove_file "$CODEX_DIR/qg-check.sh" ;;
+            *) echo "unknown target: $t" >&2 ;;
+        esac
+    done
+    if [ -L "$CLI_DEST" ]; then
+        target="$(readlink "$CLI_DEST" || true)"
+        case "$target" in
+            *"$REPO_DIR"/bin/qg.js|*"$REPO_DIR"/bin/qg) rm -f "$CLI_DEST"; echo "removed: $CLI_DEST" ;;
+            *) echo "kept $CLI_DEST (not managed by this repo)" ;;
+        esac
+    fi
+    echo "Claude Code 的 settings.json 条目请手动移除（或恢复 .bak 备份）。"
+    exit 0
+fi
+
+mkdir -p "$BIN_DIR"
+ln -sfn "$REPO_DIR/bin/qg.js" "$CLI_DEST"
+echo "installed CLI (symlink): $CLI_DEST -> $REPO_DIR/bin/qg.js"
+
+for t in ${TARGETS//,/ }; do
+    case "$t" in
+        pi)
+            install_file "$REPO_DIR/adapters/pi/quotaguard.ts" "$PI_DIR/quotaguard.ts"
+            ;;
+        claude)
+            install_file "$REPO_DIR/adapters/claude/statusline.sh" "$CLAUDE_DIR/statusline.sh"
+            install_file "$REPO_DIR/adapters/claude/hooks/qg-gate.cjs" "$CLAUDE_DIR/hooks/qg-gate.cjs"
+            ;;
+        codex)
+            install_file "$REPO_DIR/adapters/codex/qg-check.sh" "$CODEX_DIR/qg-check.sh"
+            ;;
+        *)
+            echo "unknown target: $t" >&2
+            ;;
+    esac
+done
+
+# --- Claude Code settings.json ---
+CLAUDE_SETTINGS="$CLAUDE_DIR/settings.json"
+if [[ ",$TARGETS," == *",claude,"* ]]; then
+    if [ "$MERGE_SETTINGS" = "1" ]; then
+        if [ -f "$CLAUDE_SETTINGS" ]; then
+            cp "$CLAUDE_SETTINGS" "$CLAUDE_SETTINGS.bak"
+            echo "backup: $CLAUDE_SETTINGS.bak"
+        fi
+        CLAUDE_SETTINGS="$CLAUDE_SETTINGS" CLAUDE_DIR="$CLAUDE_DIR" node -e '
+const fs = require("node:fs");
+const p = process.env.CLAUDE_SETTINGS;
+const dir = process.env.CLAUDE_DIR;
+let doc = {};
+try { if (fs.existsSync(p)) doc = JSON.parse(fs.readFileSync(p, "utf8")); } catch { doc = {}; }
+doc.statusLine = { type: "command", command: `${dir}/statusline.sh` };
+doc.hooks = doc.hooks || {};
+doc.hooks.UserPromptSubmit = doc.hooks.UserPromptSubmit || [];
+const cmd = `${dir}/hooks/qg-gate.cjs`;
+const exists = JSON.stringify(doc.hooks.UserPromptSubmit).includes(cmd);
+if (!exists) doc.hooks.UserPromptSubmit.push({ hooks: [{ type: "command", command: cmd }] });
+fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(p, JSON.stringify(doc, null, 2) + "\n");
+' || true
+        echo "merged Claude settings: $CLAUDE_SETTINGS"
+    else
+        cat <<EOF
+
+Claude Code 配置片段（粘到 $CLAUDE_SETTINGS，或加 --merge-settings 自动合并）:
+  "statusLine": { "type": "command", "command": "$CLAUDE_DIR/statusline.sh" },
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "$CLAUDE_DIR/hooks/qg-gate.cjs" } ] }
+    ]
+  }
+EOF
+    fi
+fi
+
+# --- 可选：注入规则模板 ---
+if [ "$WITH_RULES" = "1" ]; then
+    node "$REPO_DIR/bin/qg.js" init-rules --dir "$PWD" || true
+    case "$TARGETS" in
+        *claude*)
+            if [ -f "$PWD/CLAUDE.md" ]; then
+                if ! grep -q "quotaguard-rules" "$PWD/CLAUDE.md" 2>/dev/null; then
+                    printf '\n\n' >> "$PWD/CLAUDE.md"
+                    cat "$REPO_DIR/adapters/claude/rules-snippet.md" >> "$PWD/CLAUDE.md"
+                    echo "appended rules snippet: $PWD/CLAUDE.md"
+                fi
+            fi
+            ;;
+    esac
+    case "$TARGETS" in
+        *codex*)
+            if [ -f "$PWD/AGENTS.md" ]; then
+                if ! grep -q "quotaguard-rules" "$PWD/AGENTS.md" 2>/dev/null; then
+                    printf '\n\n' >> "$PWD/AGENTS.md"
+                    cat "$REPO_DIR/adapters/codex/agents-snippet.md" >> "$PWD/AGENTS.md"
+                    echo "appended rules snippet: $PWD/AGENTS.md"
+                fi
+            fi
+            ;;
+    esac
+fi
+
+# --- 环境检查（只警告不中断） ---
+if command -v node >/dev/null 2>&1; then
+    major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+    if [ "$major" -lt 20 ] 2>/dev/null; then
+        echo "WARN: Node.js >= 20 required (found $(node -v 2>/dev/null))" >&2
+    fi
+else
+    echo "WARN: node not found in PATH — qg CLI will not run until Node.js 20+ is installed." >&2
+fi
+if ! command -v arkcli >/dev/null 2>&1; then
+    echo "WARN: arkcli not found in PATH — Volcengine provider will fail until arkcli is installed/logged in." >&2
+fi
+if ! command -v jq >/dev/null 2>&1; then
+    echo "NOTE: jq is optional (only for manual arkcli JSON inspection); qg parses JSON itself." >&2
+fi
+case ":$PATH:" in
+    *":$BIN_DIR:"*) ;;
+    *) echo "WARN: $BIN_DIR is not in PATH — add it or set QG_BIN=$CLI_DEST" >&2 ;;
+esac
+
+cat <<EOF
+
+装后指引:
+  - Pi:         在 pi 里执行 /reload，footer 应显示 \`QG 5h X% · wk Y%\`；/qg 查看明细
+  - Claude Code: 重启会话；statusline 显示单行配额；UserPromptSubmit hook 在 soft/hard 注入约束
+  - Codex:      重启会话；在 AGENTS.md 引用规则片段，会话开始/微任务收尾运行 \`$CODEX_DIR/qg-check.sh\`
+  - CLI 验证:   \`$CLI_DEST check\`（exit 0=ok / 2=soft / 3=hard / 1=error）
+EOF

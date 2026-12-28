@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Codex wrapper: run quotaguard check and surface the exit code.
+# Usage: ./.codex/qg-check.sh [--quiet]
+# Exit: 0=ok, 2=soft, 3=hard, 1=error
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+QUIET=0
+[ "${1:-}" = "--quiet" ] && QUIET=1
+
+run_qg() {
+    if [ -n "${QG_BIN:-}" ] && [ -x "${QG_BIN}" ]; then
+        "${QG_BIN}" "$@"
+        return
+    fi
+    if command -v qg >/dev/null 2>&1; then
+        qg "$@"
+        return
+    fi
+    if [ -f "$SCRIPT_DIR/../bin/qg.js" ]; then
+        node "$SCRIPT_DIR/../bin/qg.js" "$@"
+        return
+    fi
+    if [ -f "$SCRIPT_DIR/../../bin/qg.js" ]; then
+        node "$SCRIPT_DIR/../../bin/qg.js" "$@"
+        return
+    fi
+    return 1
+}
+
+line="$(run_qg check --format line 2>/dev/null)"
+rc=$?
+if [ $rc -eq 1 ] || [ -z "$line" ]; then
+    [ $QUIET -eq 1 ] || echo "QG ? (query failed)"
+    exit 1
+fi
+
+case "$rc" in
+    0) level=ok ;;
+    2) level=soft ;;
+    3) level=hard ;;
+    *) level=unknown ;;
+esac
+
+if [ $QUIET -eq 0 ]; then
+    printf '%s (level=%s)\n' "$line" "$level"
+    case "$level" in
+        soft) echo "ACTION: 收尾当前微任务到干净可提交状态，不再开新微任务，刷新 HANDOVER.md" ;;
+        hard) echo "ACTION: 立即停止，写 HANDOVER.md → commit+push → 结束本轮回复" ;;
+    esac
+fi
+exit $rc
