@@ -198,7 +198,11 @@ export default function (pi: ExtensionAPI) {
 				text = ctx.ui.theme.fg(color as any, raw);
 			}
 		} else if (lastError) {
-			text = ctx.ui.theme.fg("dim", "QG ? (query failed)");
+			if (lastError.startsWith("SSO")) {
+				text = ctx.ui.theme.fg("warning", "QG 需 SSO 认证（见链接）");
+			} else {
+				text = ctx.ui.theme.fg("dim", "QG ? (query failed)");
+			}
 		} else {
 			// 尚未取到配额数据前不显示，避免在无配额环境闪烁
 			text = undefined;
@@ -280,7 +284,7 @@ export default function (pi: ExtensionAPI) {
 						"warning",
 					);
 				}
-				lastError = "SSO 待授权（未输入授权码）";
+				lastError = "SSO 待授权（请打开链接完成认证）";
 				return;
 			}
 
@@ -316,11 +320,27 @@ export default function (pi: ExtensionAPI) {
 				const m: any = (capturedCtx as any)?.model;
 				const currentKey = `${m?.provider ?? ""}/${m?.id ?? ""}`;
 				// 仅在当前模型仍是待认证的那个 provider/model 时重新触发
-				if (nextKey === currentKey && capturedCtx && !ssoAttempted.has(nextKey)) {
-					ssoAttempted.add(nextKey);
+				if (nextKey === currentKey && capturedCtx) {
 					void startAutoSso(capturedCtx, nextKey);
 				}
 			}
+		}
+	}
+
+	async function providerAuthInfo(ctx: ExtensionContext): Promise<{ apiKey: string; baseUrl: string }> {
+		const m: any = (ctx as any).model;
+		if (!m?.provider) return { apiKey: "", baseUrl: "" };
+		try {
+			const authRes: any = await Promise.resolve((ctx as any).modelRegistry?.getProviderAuth?.(m.provider));
+			// getProviderAuth 返回 AuthResult { auth: { apiKey, baseUrl, headers }, env, source }；
+			// 兼容旧形状 { apiKey, baseUrl }。
+			const auth = authRes?.auth ?? authRes;
+			return {
+				apiKey: auth?.apiKey ? String(auth.apiKey) : "",
+				baseUrl: auth?.baseUrl ? String(auth.baseUrl) : "",
+			};
+		} catch {
+			return { apiKey: "", baseUrl: "" };
 		}
 	}
 
@@ -329,26 +349,38 @@ export default function (pi: ExtensionAPI) {
 		const m: any = (ctx as any).model;
 		if (m?.provider) out.QG_MODEL_PROVIDER = String(m.provider);
 		if (m?.id) out.QG_MODEL = String(m.id);
-		try {
-			const authRes: any = await Promise.resolve((ctx as any).modelRegistry?.getProviderAuth?.(m?.provider));
-			// getProviderAuth 返回 AuthResult { auth: { apiKey, baseUrl, headers }, env, source }；
-			// 兼容旧形状 { apiKey, baseUrl }。
-			const auth = authRes?.auth ?? authRes;
-			if (auth?.apiKey) out.QG_MODEL_API_KEY = String(auth.apiKey);
-			if (auth?.baseUrl) out.QG_MODEL_BASE_URL = String(auth.baseUrl);
-		} catch {
-			/* 忽略，qg 会回退到 models.json */
-		}
+		const { apiKey, baseUrl } = await providerAuthInfo(ctx);
+		if (apiKey) out.QG_MODEL_API_KEY = apiKey;
+		if (baseUrl) out.QG_MODEL_BASE_URL = baseUrl;
 		return out;
 	}
 
 	function needsSsoForError(errText: string): boolean {
 		return (
 			errText.includes("未匹配到任何 arkcli profile") ||
+			errText.includes("无法解析实际模型 Provider") ||
 			errText.includes("NotLogin") ||
 			errText.includes("arkcli auth login") ||
 			errText.includes("未登录")
 		);
+	}
+
+	function modelDedupeKey(ctx: ExtensionContext): string {
+		const m: any = (ctx as any).model;
+		return `${m?.provider ?? ""}/${m?.id ?? ""}`;
+	}
+
+	/** 切换模型/Provider 后：未拿到认证信息时直接给出 SSO 认证链接。 */
+	async function maybeStartSsoOnSelect(ctx: ExtensionContext): Promise<void> {
+		if (!shouldAutoSso()) return;
+		const m: any = (ctx as any).model;
+		if (!m?.provider) return;
+		const { apiKey } = await providerAuthInfo(ctx);
+		if (apiKey) return;
+		const key = modelDedupeKey(ctx);
+		if (ssoAttempted.has(key)) return;
+		ssoAttempted.add(key);
+		void startAutoSso(ctx, key);
 	}
 
 	async function refresh(ctx: ExtensionContext, force: boolean): Promise<QgResult | null> {
@@ -380,8 +412,8 @@ export default function (pi: ExtensionAPI) {
 				lastError = errText.slice(0, 200);
 				// 未认证（实际模型 Key 未匹配到 arkcli profile / arkcli 未登录）→ 直接给出 SSO 认证链接
 				if (res.code === 1 && shouldAutoSso() && needsSsoForError(errText)) {
-					const m: any = (ctx as any).model;
-					const dedupeKey = `${m?.provider ?? ""}/${m?.id ?? ""}`;
+					const dedupeKey = modelDedupeKey(ctx);
+					lastError = "SSO 待授权（请打开链接完成认证）";
 					if (!ssoAttempted.has(dedupeKey)) {
 						ssoAttempted.add(dedupeKey);
 						void startAutoSso(ctx, dedupeKey);
@@ -455,6 +487,7 @@ export default function (pi: ExtensionAPI) {
 		lastRendered = null;
 		ssoAttempted.clear();
 		render(ctx);
+		void maybeStartSsoOnSelect(ctx);
 		void refresh(ctx, true);
 	});
 
