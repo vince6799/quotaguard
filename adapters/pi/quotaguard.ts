@@ -198,7 +198,7 @@ export default function (pi: ExtensionAPI) {
 			// 尚未取到配额数据前不显示，避免在无配额环境闪烁
 			text = undefined;
 		}
-		if (text !== lastRendered) {
+			if (text !== lastRendered) {
 			lastRendered = text ?? null;
 			ctx.ui.setStatus(STATUS_KEY, text);
 		}
@@ -234,6 +234,7 @@ export default function (pi: ExtensionAPI) {
 				env: { ...process.env, QG_CALLER_NAME: "pi", ...modelEnv },
 			});
 			if (res.code === 1 || res.code === undefined) {
+				latest = null;
 				lastError = (res.stderr || `qg exit ${res.code}`).slice(0, 200);
 			} else {
 				try {
@@ -242,13 +243,16 @@ export default function (pi: ExtensionAPI) {
 						latest = parsed;
 						lastError = null;
 					} else {
+						latest = null;
 						lastError = "unexpected qg output";
 					}
 				} catch {
+					latest = null;
 					lastError = "unexpected qg output";
 				}
 			}
 		} catch (e: any) {
+			latest = null;
 			lastError = String(e?.message ?? e).slice(0, 200);
 		} finally {
 			inFlight = false;
@@ -282,7 +286,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("model_select", async (_event, ctx) => {
-		// 模型/Provider 切换后重新按实际模型解析配额来源
+		// 模型/Provider 切换后重新按实际模型解析配额来源；先清掉旧模型的配额显示
+		latest = null;
+		lastError = null;
+		lastRendered = null;
+		render(ctx);
 		void refresh(ctx, true);
 	});
 

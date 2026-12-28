@@ -224,3 +224,7 @@ quotaguard/
 - `qg update [--check]`（`src/core/update.js`）：对 git 仓库执行 `git pull --ff-only`（`--check` 只 fetch 并报告落后 commit 数），随后按安装记录自动重装适配器（copy 模式文件同步更新、wrapper 幂等、symlink 自动生效）；非 git 安装（npm）给出重新安装命令提示。
 - install.sh 新增 `--update`：拉取最新 main 并用相同参数重跑安装；GitHub curl 管道安装每次重跑本就会 fetch 最新并重装。
 - 测试新增 `test/update.test.js`（state 写入、按记录重装、无记录提示），`npm test` 71/71 通过。
+
+### 修复（Pi 适配器失败后仍显示旧配额）
+
+- Pi 适配器在查询失败/解析失败/异常时清空 `latest`（此前保留上次成功结果，导致模型匹配失败后仍显示旧订阅的 `QG 5h 99% (1992/2000)`）；`model_select` 时先清空旧模型显示再强制刷新。
