@@ -172,7 +172,7 @@ quotaguard/
 说明：
 - 语言选型采用**零依赖 ESM JavaScript（Node 20+）**，无需构建步骤（符合计划中「单一零依赖脚本构建」选项）。
 - 自适应护栏默认 `buffer=8`；在默认阈值 75/85 下它不会单独触发（5h 已在 soft 区间），仅在自定义阈值（如 `QG_SOFT=80 QG_HARD=85`）或缓冲调大时生效——与 `passwdCask/docs/AGENT_RULES.md:39` 语义一致。
-- 未完成（后续）：计划中的 Provider（claude-subscription / codex-subscription / google-ai-subscription，详见 `docs/PROVIDERS.md`）实现、同步发布到 npm。
+- 未完成（后续）：计划中的 Provider（claude-code-subscription / codex-subscription / google-ai-subscription，详见 `docs/PROVIDERS.md`）实现、同步发布到 npm。
 
 ### 补充变更（按限制展示 + 每窗口阈值可配置 0=不限制）
 
@@ -252,7 +252,7 @@ quotaguard/
 
 - 目标：在同一 `QuotaSnapshot` + Policy 引擎 + Agent 适配器上支持更多订阅，通过 `registerProvider({ id, label, query({env, profile}) })` 插拔（详见 `docs/PROVIDERS.md`）。
 - 计划 Provider：
-  - `claude-subscription`（Claude Code Pro / Max）：5h session + weekly 窗口；数据源候选：Claude Code 本地用量/限流元数据或认证后的账号用量接口。
+  - `claude-code-subscription`（仅 Claude Code Pro / Max 订阅，不含 Anthropic API 计费或 claude.ai 网页版）：5h session + weekly 窗口；数据源候选：Claude Code 本地用量/限流元数据或认证后的账号用量接口。
   - `codex-subscription`（OpenAI Codex / ChatGPT Plus/Pro）：5h + weekly rate limits；数据源候选：Codex 本地会话 rate_limits 快照或账号用量接口。
   - `google-ai-subscription`（Google AI Pro/Ultra / Gemini Code Assist）：配额窗口可能为 daily/per-model，需要映射到 5h/weekly/monthly 或扩展窗口定义；数据源候选：Gemini CLI / Code Assist 认证与配额接口。
 - 实现要点：新增 `src/providers/<name>.js`，在 `src/providers/interface.js` 注册别名；扩展 `src/core/model-context.js` 将当前 Pi/CLI 模型 provider（anthropic/openai/google）映射到对应账号/凭据；加 mock fixture 与单测；同步 `qg providers`、README、PLAN。

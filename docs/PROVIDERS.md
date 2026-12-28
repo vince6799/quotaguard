@@ -43,7 +43,7 @@ Statuses are roadmap items, not yet implemented.
 
 | Planned id | Subscription | Native windows (typical) | Candidate data source | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `claude-subscription` | Claude Code Pro / Max (Anthropic) | 5h session window + weekly window | Claude Code local subscription/usage data (e.g. cached usage/rate-limit metadata) or an authenticated account usage endpoint; model provider/baseUrl identifies Anthropic | Planned |
+| `claude-code-subscription` | Claude Code Pro / Max subscription (Claude Code only; not Anthropic API billing or claude.ai web) | 5h session window + weekly window | Claude Code local subscription/usage data (e.g. cached usage/rate-limit metadata) or an authenticated account usage endpoint; model provider/baseUrl identifies Anthropic | Planned |
 | `codex-subscription` | OpenAI Codex (ChatGPT Plus / Pro) | 5h + weekly rate limits (per model family in upstream) | Codex local session logs / rate-limit snapshots (`~/.codex/sessions/*` may contain `rate_limits`) or Codex account usage endpoint; model provider identifies OpenAI/Codex | Planned |
 | `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | quota windows exposed by Gemini CLI / Code Assist (may be daily or per-model) | Gemini CLI / Code Assist local auth + quota endpoint; map native window(s) to `fiveHour` / `weekly` / `monthly` or extend window definitions | Planned |
 
@@ -79,7 +79,7 @@ Recommended precedence:
    - Google AI / Gemini Code Assist: `~/.gemini/oauth_creds.json`, `~/.gemini/settings.json`, Application Default Credentials (`~/.config/gcloud/application_default_credentials.json`).
 4. **`baseUrl` URL pattern** — normalize with `new URL()` and match hostname/path, not raw substring:
    - Volcengine Agent Plan: `*.volces.com` + path prefix `/api/plan` (e.g. `/api/plan/v3`); `volces.com` without `/api/plan` is a platform/API endpoint, not a plan subscription.
-   - Anthropic: `api.anthropic.com` (or `ANTHROPIC_BASE_URL` custom gateway) → candidate `claude-subscription`; OAuth subscription usage is account-based.
+   - Anthropic / Claude Code: `api.anthropic.com` (or `ANTHROPIC_BASE_URL` custom gateway) plus `~/.claude/.credentials.json` → candidate `claude-code-subscription` (only the Claude Code Pro/Max subscription; plain Anthropic API keys or claude.ai web usage are not this subscription).
    - OpenAI / Codex: `api.openai.com`, `chatgpt.com/backend-api` → candidate `codex-subscription`; subscription usage comes from the ChatGPT/Codex auth store, not a `sk-` API key.
    - Google AI: `generativelanguage.googleapis.com`, `cloudcode-pa.googleapis.com` (Code Assist), `aiplatform.googleapis.com` (Vertex) → candidate `google-ai-subscription`; Vertex/ADC is platform billing, not a consumer AI Pro/Ultra subscription.
    - Aggregators/proxies (OneAPI, LiteLLM, OpenRouter, custom gateways) keep the vendor's protocol but not the subscription — require explicit provider/account mapping and do not auto-detect a consumer subscription from their base URL.

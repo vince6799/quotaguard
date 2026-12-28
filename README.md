@@ -17,7 +17,7 @@ Currently built in: `volcengine-agent-plan` (aliases `volcengine`). Future provi
 
 | Planned provider | Subscription | Windows | Data source (candidate) |
 | :--- | :--- | :--- | :--- |
-| `claude-subscription` | Claude Code Pro / Max (Anthropic) | 5h + weekly | Claude Code local usage/rate-limit metadata or authenticated account usage endpoint |
+| `claude-code-subscription` | Claude Code Pro / Max subscription (Claude Code only, not Anthropic API billing / claude.ai) | 5h + weekly | Claude Code local usage/rate-limit metadata or authenticated account usage endpoint |
 | `codex-subscription` | OpenAI Codex (ChatGPT Plus / Pro) | 5h + weekly | Codex local session rate-limit snapshots or account usage endpoint |
 | `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | quota windows from Gemini CLI / Code Assist (mapped to 5h/weekly/monthly) | Gemini CLI / Code Assist auth + quota endpoint |
 

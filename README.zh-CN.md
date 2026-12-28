@@ -19,7 +19,7 @@ AI 订阅配额守卫（Quota Guard）：统一查看 Agent Plan 等订阅的多
 
 | 计划 Provider | 订阅 | 窗口 | 候选数据源 |
 | :--- | :--- | :--- | :--- |
-| `claude-subscription` | Claude Code Pro / Max（Anthropic） | 5h + weekly | Claude Code 本地用量/限流元数据，或认证后的账号用量接口 |
+| `claude-code-subscription` | Claude Code Pro / Max 订阅（仅 Claude Code，不含 Anthropic API 计费或 claude.ai 网页版） | 5h + weekly | Claude Code 本地用量/限流元数据，或认证后的账号用量接口 |
 | `codex-subscription` | OpenAI Codex（ChatGPT Plus / Pro） | 5h + weekly | Codex 本地会话 rate_limits 快照，或账号用量接口 |
 | `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | Gemini CLI / Code Assist 的配额窗口（映射到 5h/weekly/monthly） | Gemini CLI / Code Assist 认证 + 配额接口 |
 

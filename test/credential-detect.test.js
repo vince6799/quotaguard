@@ -38,7 +38,7 @@ test("credentialPaths 尊重各 agent 环境变量覆盖", () => {
   assert.match(p.arkcli, /\.arkcli\/config\.yaml$/);
 });
 
-test("detect: Claude Code OAuth → claude-subscription", () => {
+test("detect: Claude Code OAuth → claude-code-subscription", () => {
   const { home, env } = sandbox();
   fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
   fs.writeFileSync(
@@ -47,14 +47,14 @@ test("detect: Claude Code OAuth → claude-subscription", () => {
   );
   fs.writeFileSync(path.join(home, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "acct-uuid-12345678" } }));
   const d = detectProviderSubscription({ env, modelProvider: "anthropic", model: "claude-sonnet-4", baseUrl: "https://api.anthropic.com" });
-  assert.equal(d.providerId, "claude-subscription");
+  assert.equal(d.providerId, "claude-code-subscription");
   assert.equal(d.family, "anthropic");
   assert.equal(d.subscription, true);
   assert.equal(d.confidence, "high");
   assert.equal(d.auth.authMode, "oauth");
   assert.equal(d.auth.tier, "max");
   assert.equal(d.auth.accountSuffix, "12345678");
-  assert.equal(formatDetectedProvider(d).includes("claude-subscription"), true);
+  assert.equal(formatDetectedProvider(d).includes("claude-code-subscription"), true);
 });
 
 test("detect: Anthropic API key only is not a Claude subscription", () => {
@@ -151,7 +151,7 @@ test("detect: Volcengine API key matches arkcli profile → volcengine-agent-pla
 test("classifyBaseUrl: hostname + path prefix, rejects spoofed hosts and proxies", () => {
   assert.equal(classifyBaseUrl("https://ark.cn-beijing.volces.com/api/plan/v3").providerId, "volcengine-agent-plan");
   assert.equal(classifyBaseUrl("https://ark.cn-beijing.volces.com/api/v3").providerId, null);
-  assert.equal(classifyBaseUrl("https://api.anthropic.com/v1").providerId, "claude-subscription");
+  assert.equal(classifyBaseUrl("https://api.anthropic.com/v1").providerId, "claude-code-subscription");
   assert.equal(classifyBaseUrl("https://api.anthropic.com.evil.example/v1").family, null);
   assert.equal(classifyBaseUrl("https://chatgpt.com/backend-api").providerId, "codex-subscription");
   assert.equal(classifyBaseUrl("https://proxy.internal/v1").family, null);
@@ -168,7 +168,7 @@ test("qg config 展示 detectedProvider 行与 JSON 字段", async () => {
     env: { ...env, QG_PROVIDER: "volcengine-agent-plan", QG_MODEL_PROVIDER: "anthropic", QG_MODEL: "claude-sonnet-4", QG_MODEL_BASE_URL: "https://api.anthropic.com/v1" },
   });
   assert.equal(code, 0);
-  assert.match(io.text().stdout, /detectedProvider: provider=claude-subscription/);
+  assert.match(io.text().stdout, /detectedProvider: provider=claude-code-subscription/);
   const io2 = capture();
   const code2 = await main(["config", "--format", "json"], {
     ...io2,
@@ -176,6 +176,6 @@ test("qg config 展示 detectedProvider 行与 JSON 字段", async () => {
   });
   assert.equal(code2, 0);
   const doc = JSON.parse(io2.text().stdout);
-  assert.equal(doc.detectedProvider.providerId, "claude-subscription");
+  assert.equal(doc.detectedProvider.providerId, "claude-code-subscription");
   assert.equal(doc.detectedProvider.auth.tier, "pro");
 });

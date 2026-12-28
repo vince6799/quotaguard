@@ -204,7 +204,7 @@ export function classifyBaseUrl(baseUrl) {
     return { family: "volcengine", providerId: null, subscription: false, reason: "volcengine platform/API endpoint (no /api/plan prefix)" };
   }
   if (host === "anthropic.com" || host.endsWith(".anthropic.com")) {
-    return { family: "anthropic", providerId: "claude-subscription", subscription: true };
+    return { family: "anthropic", providerId: "claude-code-subscription", subscription: true };
   }
   if (host === "chatgpt.com" || host.endsWith(".chatgpt.com") || host === "api.openai.com") {
     return { family: "openai", providerId: "codex-subscription", subscription: true };
@@ -316,7 +316,7 @@ export function detectProviderSubscription(opts = {}) {
   } else if (family === "anthropic") {
     auth = credentialStores.anthropic;
     if (auth.subscription) {
-      providerId = "claude-subscription";
+      providerId = "claude-code-subscription";
       subscription = true;
       confidence = "high";
       reason = `Claude Code OAuth credentials found${auth.tier ? ` (tier=${auth.tier})` : ""}`;
