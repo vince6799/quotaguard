@@ -146,6 +146,8 @@ export default function (pi: ExtensionAPI) {
 	let lastRendered: string | null = null;
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let resolved: { cmd: string; preArgs: string[] } | null = null;
+	let ssoInFlight = false;
+	const ssoAttempted = new Set<string>();
 
 	async function resolveQgCommand(): Promise<{ cmd: string; preArgs: string[] }> {
 		if (resolved) return resolved;
@@ -204,6 +206,107 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
+	function extractJsonObject(text: string): any | null {
+		const end = text.lastIndexOf("}");
+		if (end < 0) return null;
+		let start = text.indexOf("{");
+		while (start >= 0 && start < end) {
+			try {
+				const obj = JSON.parse(text.slice(start, end + 1));
+				if (obj && typeof obj === "object") return obj;
+			} catch {
+				/* try next */
+			}
+			start = text.indexOf("{", start + 1);
+		}
+		return null;
+	}
+
+	function shouldAutoSso(): boolean {
+		return process.env.QG_AUTO_SSO !== "0";
+	}
+
+	async function startAutoSso(ctx: ExtensionContext, dedupeKey: string): Promise<void> {
+		if (ssoInFlight) return;
+		ssoInFlight = true;
+		try {
+			if (ctx.hasUI) {
+				ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg("warning", "QG SSO 启动中…"));
+				lastRendered = null;
+			}
+			// Phase 1: 启动火山 SSO（无浏览器两段式，打印 authorize_url 后退出）
+			const phase1 = await pi.exec("arkcli", ["auth", "login", "volc-sso", "--no-browser"], {
+				timeout: 30_000,
+				env: { ...process.env, ARKCLI_NO_UPDATE_NOTIFIER: "1" },
+			});
+			const data = extractJsonObject(phase1.stdout ?? "");
+			const url = data?.authorize_url ? String(data.authorize_url) : "";
+			if (phase1.code !== 0 || !url) {
+				const msg = (phase1.stderr || phase1.stdout || `arkcli auth login exit ${phase1.code}`).slice(0, 300);
+				if (ctx.hasUI) ctx.ui.notify(`quotaguard 自动 SSO 启动失败：${msg}`, "error");
+				lastError = `auto SSO failed: ${msg}`;
+				return;
+			}
+
+			const instructions = [
+				"quotaguard：当前模型的 API Key 未匹配到 arkcli profile，已自动启动火山 SSO 登录。",
+				"1) 在任意设备浏览器打开以下 URL 完成 SSO：",
+				url,
+				"2) 复制页面显示的 base64 授权码，粘贴到下一步输入框中。",
+			];
+			if (ctx.hasUI) {
+				if (typeof (ctx.ui as any).setWidget === "function") {
+					(ctx.ui as any).setWidget("quotaguard-sso", instructions);
+				}
+				ctx.ui.notify(instructions.join("\n"), "warning");
+			}
+
+			let code = "";
+			if ((ctx as any).mode === "tui" && typeof (ctx.ui as any).input === "function") {
+				const pasted = await (ctx.ui as any).input("quotaguard: 粘贴火山 SSO 授权码 (base64)：", "");
+				code = String(pasted ?? "").trim();
+			}
+			if (!code) {
+				if (ctx.hasUI) {
+					if (typeof (ctx.ui as any).setWidget === "function") (ctx.ui as any).setWidget("quotaguard-sso", undefined);
+					ctx.ui.notify(
+						`quotaguard: 未输入授权码。可手动完成登录：\narkcli auth login --no-browser --code <授权码>\n或先在浏览器完成：${url}`,
+						"warning",
+					);
+				}
+				lastError = "SSO 待授权（未输入授权码）";
+				return;
+			}
+
+			// Phase 2: 提交授权码完成登录
+			const phase2 = await pi.exec("arkcli", ["auth", "login", "--no-browser", "--code", code], {
+				timeout: 30_000,
+				env: { ...process.env, ARKCLI_NO_UPDATE_NOTIFIER: "1" },
+			});
+			if (ctx.hasUI && typeof (ctx.ui as any).setWidget === "function") {
+				(ctx.ui as any).setWidget("quotaguard-sso", undefined);
+			}
+			if (phase2.code !== 0) {
+				const msg = (phase2.stderr || phase2.stdout || `arkcli auth login exit ${phase2.code}`).slice(0, 300);
+				if (ctx.hasUI) ctx.ui.notify(`quotaguard SSO 登录失败：${msg}`, "error");
+				lastError = `SSO login failed: ${msg}`;
+				return;
+			}
+			if (ctx.hasUI) ctx.ui.notify("quotaguard: SSO 登录成功，重新检测配额…", "info");
+			lastError = null;
+			latest = null;
+			await refresh(ctx, true);
+		} catch (e: any) {
+			if (ctx.hasUI) ctx.ui.notify(`quotaguard 自动 SSO 出错：${String(e?.message ?? e).slice(0, 200)}`, "error");
+			lastError = String(e?.message ?? e).slice(0, 200);
+			// 同一 key 不重复尝试
+			ssoAttempted.add(dedupeKey);
+		} finally {
+			ssoInFlight = false;
+			render(ctx);
+		}
+	}
+
 	async function modelContextEnv(ctx: ExtensionContext): Promise<Record<string, string>> {
 		const out: Record<string, string> = {};
 		const m: any = (ctx as any).model;
@@ -235,7 +338,22 @@ export default function (pi: ExtensionAPI) {
 			});
 			if (res.code === 1 || res.code === undefined) {
 				latest = null;
-				lastError = (res.stderr || `qg exit ${res.code}`).slice(0, 200);
+				const errText = (res.stderr || `qg exit ${res.code}`).trim();
+				lastError = errText.slice(0, 200);
+				// 实际模型 Key 未匹配到 arkcli profile → 自动启动 SSO（每个 provider/model 每会话只尝试一次）
+				if (
+					res.code === 1 &&
+					shouldAutoSso() &&
+					errText.includes("未匹配到任何 arkcli profile") &&
+					!ssoInFlight
+				) {
+					const m: any = (ctx as any).model;
+					const dedupeKey = `${m?.provider ?? ""}/${m?.id ?? ""}`;
+					if (!ssoAttempted.has(dedupeKey)) {
+						ssoAttempted.add(dedupeKey);
+						void startAutoSso(ctx, dedupeKey);
+					}
+				}
 			} else {
 				try {
 					const parsed = JSON.parse(res.stdout) as QgResult;
@@ -290,6 +408,7 @@ export default function (pi: ExtensionAPI) {
 		latest = null;
 		lastError = null;
 		lastRendered = null;
+		ssoAttempted.clear();
 		render(ctx);
 		void refresh(ctx, true);
 	});

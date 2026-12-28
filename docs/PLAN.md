@@ -228,3 +228,8 @@ quotaguard/
 ### 修复（Pi 适配器失败后仍显示旧配额）
 
 - Pi 适配器在查询失败/解析失败/异常时清空 `latest`（此前保留上次成功结果，导致模型匹配失败后仍显示旧订阅的 `QG 5h 99% (1992/2000)`）；`model_select` 时先清空旧模型显示再强制刷新。
+
+### 补充变更（无匹配 Key 自动启动 SSO）
+
+- Pi 适配器检测到 `未匹配到任何 arkcli profile` 时自动启动火山 SSO 两段式：Phase 1 `arkcli auth login volc-sso --no-browser`（输出 authorize_url 后退出），通过 widget/notify 展示 URL，`ctx.ui.input` 收集 base64 授权码，Phase 2 `arkcli auth login --no-browser --code <code>` 完成登录并自动重新查询配额；每个 provider/model 每会话只尝试一次（`QG_AUTO_SSO=0` 可关闭），`model_select` 时重置。
+- 实测：完成 medium 账号（`2136897171`）SSO 后，arkcli profile `agent-plan_cn-beijing_personal` 为 `plan_tier: medium`，key 末尾 `d022` 与 Pi provider `agent-plan-mid` 匹配，`qg check --format line` → `QG 5h 33% (3312/10000) · wk 9%`，exit 0。
