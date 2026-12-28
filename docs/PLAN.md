@@ -217,3 +217,10 @@ quotaguard/
 - **Pi 适配器**：刷新时传入 `ctx.model.provider/id`（及 provider auth 的 apiKey/baseUrl），并监听 `model_select` 切换模型后立即重新解析。
 - **limits 上限覆盖**：新增 `src/core/limits.js`，支持 `config.json.limits` / `models.<provider>.limits` 与 env `QG_5H_TOTAL/QG_WEEKLY_TOTAL/QG_MONTHLY_TOTAL`（别名 `QG_*_LIMIT`），按 `used/新 total` 重算 percent（如 1740/10000=17.4%）；`qg config` 展示 limits 与 modelContext（含 unmatched 状态）。
 - 测试新增 `test/model-context.test.js`（profile 匹配、unmatched、映射、limits 重算、含 profile 参数、CLI 集成），`npm test` 68/68 通过。
+
+### 补充变更（qg update / --update 更新机制）
+
+- install.sh 安装成功后写入 `~/.config/quotaguard/install.json`（targets/mode/scope/projectDir/binDir/withRules/mergeSettings），卸载时删除。
+- `qg update [--check]`（`src/core/update.js`）：对 git 仓库执行 `git pull --ff-only`（`--check` 只 fetch 并报告落后 commit 数），随后按安装记录自动重装适配器（copy 模式文件同步更新、wrapper 幂等、symlink 自动生效）；非 git 安装（npm）给出重新安装命令提示。
+- install.sh 新增 `--update`：拉取最新 main 并用相同参数重跑安装；GitHub curl 管道安装每次重跑本就会 fetch 最新并重装。
+- 测试新增 `test/update.test.js`（state 写入、按记录重装、无记录提示），`npm test` 71/71 通过。

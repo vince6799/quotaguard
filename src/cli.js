@@ -14,6 +14,7 @@ import { cachedQuery } from "./core/cache.js";
 import { configPath, loadConfig, resolveCacheTtlMs, resolveProviderId } from "./core/config.js";
 import { resolveModelContext } from "./core/model-context.js";
 import { applyLimits, resolveLimits } from "./core/limits.js";
+import { updateQuotaguard } from "./core/update.js";
 import { REPO_ROOT, TEMPLATES_DIR, writeHandover } from "./core/handover.js";
 import { getProvider, listProviders } from "./providers/interface.js";
 
@@ -32,6 +33,7 @@ const HELP = `quotaguard (qg) v${PKG.version}
       --done <text> --next <text> --in-progress <text> --notes <text>
   qg providers [--format line|json]        列出可用 Provider
   qg config [--format line|json]           展示生效的 Provider/缓存/阈值配置
+  qg update [--check]                      更新通过 GitHub 安装的 quotaguard（拉取最新 + 重新安装适配器）
   qg init-rules [--dir <dir>] [--force]    写入 AGENT_RULES.md / HANDOVER.md 模板
   qg --version | -v
   qg --help | -h
@@ -143,6 +145,17 @@ export async function main(argv, io = {}) {
   };
 
   switch (cmd) {
+    case "update": {
+      return updateQuotaguard({
+        repoRoot: REPO_ROOT,
+        env,
+        cwd,
+        check: Boolean(flags.check),
+        stdout,
+        stderr,
+      });
+    }
+
     case "config": {
       const file = configPath(env);
       const cfg = loadConfig(env);

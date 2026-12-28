@@ -40,10 +40,13 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 MODE="copy"
 SCOPE="global"
 ACTION="install"
+UPDATE=0
 TARGETS=""
 WITH_RULES=0
 MERGE_SETTINGS=0
 BIN_DIR="${QG_BIN_DIR:-$HOME/.local/bin}"
+STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quotaguard"
+STATE_FILE="$STATE_DIR/install.json"
 
 usage() {
     cat <<'USAGE'
@@ -72,6 +75,7 @@ quotaguard 统一跨 Agent 安装 / 卸载脚本。
   --merge-settings   自动合并 Claude Code settings.json（先备份 .bak；默认只打印片段）
   --bin-dir <dir>    qg CLI 安装目录（默认 ~/.local/bin）
   --uninstall        卸载已安装文件
+  --update           拉取最新 main 并重新执行安装（保留本次传入的参数；配合 qg update 可复用上次安装参数）
   --help
 USAGE
 }
@@ -89,6 +93,7 @@ while [ $# -gt 0 ]; do
         --bin-dir) BIN_DIR="${2:?missing value for --bin-dir}"; shift 2; continue ;;
         --bin-dir=*) BIN_DIR="${1#*=}"; shift; continue ;;
         --uninstall) ACTION="uninstall" ;;
+        --update) UPDATE=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "unknown argument: $1 (try --help)" >&2; exit 2 ;;
     esac
@@ -137,6 +142,25 @@ if [ ! -f "$REPO_DIR/bin/qg.js" ]; then
     REPO_DIR="$BOOT_HOME"
     export QG_BOOTSTRAPPED=1
     exec bash "$BOOT_HOME/scripts/install.sh" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+fi
+
+# --- --update：拉取最新代码并用相同参数重新安装 ---
+if [ "$UPDATE" = "1" ]; then
+    if [ -d "$REPO_DIR/.git" ]; then
+        echo "updating repo: $REPO_DIR" >&2
+        if ! git -C "$REPO_DIR" pull --ff-only; then
+            echo "error: git pull 失败（可能本地有改动或分支分叉），请手动处理后重试" >&2
+            exit 1
+        fi
+    else
+        echo "note: $REPO_DIR 不是 git 仓库，跳过 git 更新（经 bootstrap 安装时每次重跑都会拉取最新）" >&2
+    fi
+    NEW_ARGS=()
+    for a in ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}; do
+        [ "$a" = "--update" ] && continue
+        NEW_ARGS+=("$a")
+    done
+    exec bash "$REPO_DIR/scripts/install.sh" ${NEW_ARGS[@]+"${NEW_ARGS[@]}"}
 fi
 
 if [ -z "$TARGETS" ]; then
@@ -256,6 +280,7 @@ if (changed) {
             *) echo "kept $CLI_DEST (not managed by this repo)" ;;
         esac
     fi
+    rm -f "$STATE_FILE"
     echo "Claude Code 的 settings.json 条目请手动移除（或恢复 .bak 备份）。"
     exit 0
 fi
@@ -414,6 +439,22 @@ if [ "$WITH_RULES" = "1" ]; then
             ;;
     esac
 fi
+
+# --- 保存安装状态（供 `qg update` 复用参数） ---
+mkdir -p "$STATE_DIR"
+QG_STATE_FILE="$STATE_FILE" QG_STATE_TARGETS="$TARGETS" QG_STATE_MODE="$MODE" QG_STATE_SCOPE="$SCOPE" QG_STATE_CWD="$PWD" QG_STATE_BIN="$BIN_DIR" QG_STATE_WITH_RULES="$WITH_RULES" QG_STATE_MERGE="$MERGE_SETTINGS" node -e '
+const fs = require("node:fs");
+const doc = {
+  targets: process.env.QG_STATE_TARGETS,
+  mode: process.env.QG_STATE_MODE,
+  scope: process.env.QG_STATE_SCOPE,
+  projectDir: process.env.QG_STATE_SCOPE === "project" ? process.env.QG_STATE_CWD : null,
+  binDir: process.env.QG_STATE_BIN,
+  withRules: process.env.QG_STATE_WITH_RULES === "1",
+  mergeSettings: process.env.QG_STATE_MERGE === "1",
+};
+fs.writeFileSync(process.env.QG_STATE_FILE, JSON.stringify(doc, null, 2) + "\n");
+' || true
 
 # --- 环境检查（只警告不中断） ---
 if command -v node >/dev/null 2>&1; then

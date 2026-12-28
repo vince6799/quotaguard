@@ -132,6 +132,30 @@ test/                     # 单元测试与 mock 数据
 
 MIT
 
+## 更新
+
+安装过 quotaguard 后，可通过以下方式更新（更新代码 + 重新安装适配器）：
+
+```bash
+# 推荐：适用于通过 GitHub 安装（curl bootstrap / git clone 到 ~/.local/share/quotaguard）
+qg update              # git pull 最新 main，并按上次安装记录重新安装适配器
+qg update --check      # 只检查有多少个新 commit
+
+# 或者直接重跑 GitHub 安装命令（会拉取最新 main 并重新安装/更新文件）
+curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
+
+# 本地 git clone 安装：
+cd quotaguard && ./scripts/install.sh --update     # 拉取最新并沿用本次参数重装
+# 或 git pull && ./scripts/install.sh
+
+# npm 全局安装：
+npm install -g github:vince6799/quotaguard
+```
+
+- 安装时会把参数记录到 `~/.config/quotaguard/install.json`（targets/mode/scope/projectDir/binDir/withRules/mergeSettings），`qg update` 据此自动重新安装。
+- 适配器按 `--symlink` 安装时随仓库更新自动生效；`--copy` 模式由 `qg update`/重跑安装命令重新复制。
+- 状态栏包装脚本重复安装只更新，不会重复追加 QG 行；卸载 `./scripts/install.sh --uninstall` 会清理安装记录。
+
 ## 状态栏共存说明
 
 - **Claude Code**：安装（`--merge-settings`）不会覆盖你已有的 `statusLine`。
