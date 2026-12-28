@@ -201,8 +201,48 @@ if [ "$ACTION" = "uninstall" ]; then
         case "$t" in
             pi) remove_file "$PI_DIR/quotaguard.ts" ;;
             claude)
+                if [ -f "$CLAUDE_DIR/settings.json" ]; then
+                    CLAUDE_SETTINGS="$CLAUDE_DIR/settings.json" CLAUDE_DIR="$CLAUDE_DIR" node -e '
+const fs = require("node:fs");
+const p = process.env.CLAUDE_SETTINGS;
+const dir = process.env.CLAUDE_DIR;
+const wrapper = dir + "/quotaguard-statusline.sh";
+const ourStatus = dir + "/statusline.sh";
+const origPath = dir + "/quotaguard-statusline.orig";
+const hook = dir + "/hooks/qg-gate.cjs";
+let doc;
+try { doc = JSON.parse(fs.readFileSync(p, "utf8")); } catch { process.exit(0); }
+const cmd = doc.statusLine && doc.statusLine.command ? String(doc.statusLine.command) : "";
+let changed = false;
+if (cmd === wrapper) {
+  let orig = "";
+  try { orig = fs.readFileSync(origPath, "utf8").trim(); } catch {}
+  if (orig) doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: orig };
+  else delete doc.statusLine;
+  changed = true;
+} else if (cmd === ourStatus) {
+  delete doc.statusLine;
+  changed = true;
+}
+if (doc.hooks && Array.isArray(doc.hooks.UserPromptSubmit)) {
+  const before = doc.hooks.UserPromptSubmit.length;
+  doc.hooks.UserPromptSubmit = doc.hooks.UserPromptSubmit.filter((entry) => {
+    const hs = Array.isArray(entry && entry.hooks) ? entry.hooks : [];
+    return !hs.some((h) => h && h.command === hook);
+  });
+  if (doc.hooks.UserPromptSubmit.length !== before) changed = true;
+  if (doc.hooks.UserPromptSubmit.length === 0) delete doc.hooks.UserPromptSubmit;
+  if (Object.keys(doc.hooks).length === 0) delete doc.hooks;
+}
+if (changed) {
+  try { fs.copyFileSync(p, p + ".bak"); } catch {}
+  fs.writeFileSync(p, JSON.stringify(doc, null, 2) + "\n");
+}
+' || true
+                fi
                 remove_file "$CLAUDE_DIR/statusline.sh"
                 remove_file "$CLAUDE_DIR/quotaguard-statusline.sh"
+                remove_file "$CLAUDE_DIR/quotaguard-statusline.orig"
                 remove_file "$CLAUDE_DIR/hooks/qg-gate.cjs"
                 ;;
             codex) remove_file "$CODEX_DIR/qg-check.sh" ;;
@@ -258,33 +298,70 @@ let doc = {};
 try { if (fs.existsSync(p)) doc = JSON.parse(fs.readFileSync(p, "utf8")); } catch { doc = {}; }
 const ourStatus = dir + "/statusline.sh";
 const wrapper = dir + "/quotaguard-statusline.sh";
-const prev = doc.statusLine && doc.statusLine.command ? String(doc.statusLine.command) : "";
+const origPath = dir + "/quotaguard-statusline.orig";
 const q = String.fromCharCode(39);
-const shq = (s) => q + s.split(q).join(q + "\\\\" + q + q) + q;
-if (prev === wrapper) {
-  // already wrapped: keep as-is (idempotent)
-} else if (prev && prev !== ourStatus) {
-  // preserve existing statusline output, append QG as a new line
+const d = String.fromCharCode(34);
+const shq = (s) => q + s.split(q).join(q + "\\" + q + q) + q;
+const prev = doc.statusLine && doc.statusLine.command ? String(doc.statusLine.command) : "";
+
+function detectKind(cmd) {
+  if (!cmd) return "";
+  if (cmd.includes("quotaguard-statusline")) return "wrapper";
+  let cand = cmd.trim();
+  if (cand.startsWith(q) && cand.endsWith(q)) cand = cand.slice(1, -1);
+  try {
+    if (cand && fs.existsSync(cand) && fs.statSync(cand).isFile()) {
+      const head = fs.readFileSync(cand, "utf8").split("\n").slice(0, 4).join("\n");
+      if (head.includes("quotaguard-statusline-wrapper")) return "wrapper";
+      if (head.includes("quotaguard-statusline-direct")) return "direct";
+    }
+  } catch {}
+  return "";
+}
+
+function writeWrapper() {
   const content = [
     "#!/usr/bin/env bash",
-    "# quotaguard wrapper: keep existing statusline output and append QG line",
+    "# quotaguard-statusline-wrapper",
+    "# 保留原有 statusline 输出，并将 QG 状态作为新行追加（每次安装只更新，不重复追加）",
     "set -uo pipefail",
-    "orig=\"$(bash -c " + shq(prev) + " 2>/dev/null || true)\"",
-    "qg=\"$(bash " + shq(ourStatus) + " 2>/dev/null || true)\"",
-    "printf \"%s\" \"$orig\"",
-    "if [ -n \"$qg\" ]; then",
-    "  [ -n \"$orig\" ] && printf \"\\n\"",
-    "  printf \"%s\" \"$qg\"",
+    "orig_file=" + shq(origPath),
+    "orig_cmd=" + d + "$(cat " + d + "$orig_file" + d + " 2>/dev/null || true)" + d,
+    "if [ -n " + d + "$orig_cmd" + d + " ]; then",
+    "  orig=" + d + "$(bash -c " + d + "$orig_cmd" + d + " 2>/dev/null || true)" + d,
+    "else",
+    "  orig=" + d + d,
+    "fi",
+    "qg=" + d + "$(bash " + shq(ourStatus) + " 2>/dev/null || true)" + d,
+    "printf " + d + "%s" + d + " " + d + "$orig" + d,
+    "if [ -n " + d + "$qg" + d + " ]; then",
+    "  [ -n " + d + "$orig" + d + " ] && printf " + d + "\\n" + d,
+    "  printf " + d + "%s" + d + " " + d + "$qg" + d,
     "fi",
     "exit 0",
     "",
   ].join("\n");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(wrapper, content, { mode: 0o755 });
+}
+
+const kind = detectKind(prev);
+if (kind === "wrapper") {
+  // 已由 quotaguard 包装：仅更新 wrapper 内容，保留原始命令文件，不重复追加
+  writeWrapper();
+  doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: wrapper };
+} else if (kind === "direct") {
+  doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: ourStatus };
+} else if (prev) {
+  // 首次检测到用户原有状态栏：保存原始命令，生成包装脚本
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(origPath, prev + "\n", "utf8");
+  writeWrapper();
   doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: wrapper };
 } else {
   doc.statusLine = { ...(doc.statusLine || {}), type: "command", command: ourStatus };
 }
+
 doc.hooks = doc.hooks || {};
 doc.hooks.UserPromptSubmit = doc.hooks.UserPromptSubmit || [];
 const cmd = dir + "/hooks/qg-gate.cjs";

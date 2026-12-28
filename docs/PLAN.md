@@ -202,3 +202,10 @@ quotaguard/
   保留原有命令输出并将 `QG ...` 作为新行追加（无限制时不追加）；已由 quotaguard 包装时幂等；原有命令不修改；卸载时一并清理 wrapper。
 - Pi 扩展使用独立状态键 `qg`，不改动其他扩展状态栏；Codex 仅追加带标记规则片段。
 - 测试新增「已有 statusLine 保留并追加」及幂等用例，`npm test` 60/60 通过。
+
+### 补充变更（重复安装仅更新，不重复追加）
+
+- Claude Code 包装逻辑改为保存原始命令到 `quotaguard-statusline.orig`，`quotaguard-statusline.sh` 运行时读取该文件并追加单行 QG；
+  重复安装通过标记（`quotaguard-statusline-wrapper` / `quotaguard-statusline-direct`）识别并**只更新 wrapper/配置**，不重复追加、不嵌套包装；即使旧路径的 direct/wrapper 也能识别。
+- `--uninstall`：自动恢复 `settings.json` 中原有 `statusLine`（从 `.orig`），清理本工具 hook 项与 wrapper/orig 文件，保留用户其他 hook（先备份 `.bak`）。
+- 测试补充「连续 3 次安装后状态栏仍为 1 行原信息 + 1 行 QG」、「卸载恢复原有 statusLine 且保留用户 hook」，`npm test` 60/60 通过。

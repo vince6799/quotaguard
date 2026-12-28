@@ -99,11 +99,42 @@ test("install.sh: --merge-settings 保留原有 statusLine 并以新行追加 QG
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.stdout, "ORIGINAL-STATUS\nQG 5h 10% · wk 20%");
 
-  // 幂等：重复合并不会嵌套包装脚本
+  // 幂等：重复合并不会嵌套包装脚本，状态栏输出始终只有一行原信息 + 一行 QG
   const r2 = run(["--target", "claude", "--project", "--merge-settings"], sb.env, project);
   assert.equal(r2.status, 0, r2.stderr);
+  const r3 = run(["--target", "claude", "--project", "--merge-settings"], sb.env, project);
+  assert.equal(r3.status, 0, r3.stderr);
   const settings2 = JSON.parse(fs.readFileSync(path.join(project, ".claude/settings.json"), "utf8"));
   assert.equal(settings2.statusLine.command, settings.statusLine.command);
+  assert.equal(fs.readFileSync(path.join(project, ".claude/quotaguard-statusline.orig"), "utf8").trim(), "echo ORIGINAL-STATUS");
+  const out2 = spawnSync(wrapper, [], { encoding: "utf8", env: { ...process.env, QG_BIN: fakeQg } });
+  assert.equal(out2.stdout, "ORIGINAL-STATUS\nQG 5h 10% · wk 20%");
+  assert.equal(out2.stdout.split("\n").length, 2);
+
+  // 卸载：恢复原有 statusLine，清理 wrapper/orig 与我们的 hook，保留其他 hook
+  fs.writeFileSync(
+    path.join(project, ".claude/settings.json"),
+    JSON.stringify(
+      {
+        ...JSON.parse(fs.readFileSync(path.join(project, ".claude/settings.json"), "utf8")),
+        hooks: {
+          Stop: [{ hooks: [{ type: "command", command: "echo user-stop" }] }],
+          UserPromptSubmit: [{ hooks: [{ type: "command", command: "echo user-prompt" }] }],
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  const rUn = run(["--target", "claude", "--project", "--uninstall"], sb.env, project);
+  assert.equal(rUn.status, 0, rUn.stderr);
+  const restored = JSON.parse(fs.readFileSync(path.join(project, ".claude/settings.json"), "utf8"));
+  assert.equal(restored.statusLine.command, "echo ORIGINAL-STATUS");
+  assert.ok(!fs.existsSync(wrapper));
+  assert.ok(!fs.existsSync(path.join(project, ".claude/quotaguard-statusline.orig")));
+  assert.equal(restored.hooks.Stop[0].hooks[0].command, "echo user-stop");
+  assert.equal(restored.hooks.UserPromptSubmit.length, 1);
+  assert.equal(restored.hooks.UserPromptSubmit[0].hooks[0].command, "echo user-prompt");
   assert.notEqual(sb, null);
 });
 

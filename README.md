@@ -129,8 +129,9 @@ MIT
 ## 状态栏共存说明
 
 - **Claude Code**：安装（`--merge-settings`）不会覆盖你已有的 `statusLine`。
-  若检测到已有 statusLine，会生成 `quotaguard-statusline.sh` 包装脚本：先输出原有状态栏内容，再把
-  `QG ...` 作为**新的一行追加**（无配额限制时不追加）；原有命令保留，重复安装幂等。同时写入 `settings.json.bak`。
+  若检测到已有 statusLine，会把它保存到 `quotaguard-statusline.orig` 并生成 `quotaguard-statusline.sh` 包装脚本：
+  每次显示时先输出原有状态栏内容，再把 `QG ...` 作为**新的一行追加**（无配额限制时不追加）。
+  **重复安装只是更新 wrapper，不会重复追加 QG 行**；卸载时自动恢复原有 `statusLine` 命令并清理 wrapper/orig 与 QG hook（保留其他 hook）。同时写入 `settings.json.bak`。
 - **Pi**：扩展使用独立的 `qg` 状态键（`ctx.ui.setStatus("qg", ...)`），不会改动其他扩展的状态栏项；
   无配额限制时清除自己的状态项。
 - **Codex**：包装脚本/规则片段独立，不修改 AGENTS.md 里已有规则（`--with-rules` 仅追加带标记的片段）。

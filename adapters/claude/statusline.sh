@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# quotaguard-statusline-direct
 # Claude Code statusline script for quotaguard.
 # Prints a single line: `QG 5h 24% (494/2000) · wk 91% [soft]`
 # Degrades to `QG ?` when the quota query fails (never breaks the status bar).
