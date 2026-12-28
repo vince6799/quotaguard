@@ -147,6 +147,9 @@ export default function (pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let resolved: { cmd: string; preArgs: string[] } | null = null;
 	let ssoInFlight = false;
+	let pendingSsoKey: string | null = null;
+	let refreshGeneration = 0;
+	let pendingRefresh: { ctx: ExtensionContext; force: boolean } | null = null;
 	const ssoAttempted = new Set<string>();
 
 	async function resolveQgCommand(): Promise<{ cmd: string; preArgs: string[] }> {
@@ -227,7 +230,10 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	async function startAutoSso(ctx: ExtensionContext, dedupeKey: string): Promise<void> {
-		if (ssoInFlight) return;
+		if (ssoInFlight) {
+			pendingSsoKey = dedupeKey;
+			return;
+		}
 		ssoInFlight = true;
 		try {
 			if (ctx.hasUI) {
@@ -304,6 +310,17 @@ export default function (pi: ExtensionAPI) {
 		} finally {
 			ssoInFlight = false;
 			render(ctx);
+			if (pendingSsoKey) {
+				const nextKey = pendingSsoKey;
+				pendingSsoKey = null;
+				const m: any = (capturedCtx as any)?.model;
+				const currentKey = `${m?.provider ?? ""}/${m?.id ?? ""}`;
+				// 仅在当前模型仍是待认证的那个 provider/model 时重新触发
+				if (nextKey === currentKey && capturedCtx && !ssoAttempted.has(nextKey)) {
+					ssoAttempted.add(nextKey);
+					void startAutoSso(capturedCtx, nextKey);
+				}
+			}
 		}
 	}
 
@@ -313,7 +330,10 @@ export default function (pi: ExtensionAPI) {
 		if (m?.provider) out.QG_MODEL_PROVIDER = String(m.provider);
 		if (m?.id) out.QG_MODEL = String(m.id);
 		try {
-			const auth: any = await Promise.resolve((ctx as any).modelRegistry?.getProviderAuth?.(m?.provider));
+			const authRes: any = await Promise.resolve((ctx as any).modelRegistry?.getProviderAuth?.(m?.provider));
+			// getProviderAuth 返回 AuthResult { auth: { apiKey, baseUrl, headers }, env, source }；
+			// 兼容旧形状 { apiKey, baseUrl }。
+			const auth = authRes?.auth ?? authRes;
 			if (auth?.apiKey) out.QG_MODEL_API_KEY = String(auth.apiKey);
 			if (auth?.baseUrl) out.QG_MODEL_BASE_URL = String(auth.baseUrl);
 		} catch {
@@ -322,13 +342,28 @@ export default function (pi: ExtensionAPI) {
 		return out;
 	}
 
+	function needsSsoForError(errText: string): boolean {
+		return (
+			errText.includes("未匹配到任何 arkcli profile") ||
+			errText.includes("NotLogin") ||
+			errText.includes("arkcli auth login") ||
+			errText.includes("未登录")
+		);
+	}
+
 	async function refresh(ctx: ExtensionContext, force: boolean): Promise<QgResult | null> {
 		capturedCtx = ctx;
-		if (inFlight) return latest;
+		if (inFlight) {
+			// 正在查询时又发起强制刷新（如切换模型/Provider）：排队，待本次结束后用最新 ctx 重新查询
+			if (force) pendingRefresh = { ctx, force: true };
+			return latest;
+		}
 		const now = Date.now();
 		if (!force && now - lastAttempt < MIN_SPACING_MS) return latest;
 		inFlight = true;
 		lastAttempt = now;
+		const gen = refreshGeneration;
+		let schedulePending = false;
 		try {
 			const { cmd, preArgs } = await resolveQgCommand();
 			const modelEnv = await modelContextEnv(ctx);
@@ -336,17 +371,15 @@ export default function (pi: ExtensionAPI) {
 				timeout: EXEC_TIMEOUT_MS,
 				env: { ...process.env, QG_CALLER_NAME: "pi", ...modelEnv },
 			});
-			if (res.code === 1 || res.code === undefined) {
+			if (gen !== refreshGeneration) {
+				// 查询期间模型/Provider 已切换：丢弃旧结果，结束后按最新模型重新查询
+				schedulePending = true;
+			} else if (res.code === 1 || res.code === undefined) {
 				latest = null;
 				const errText = (res.stderr || `qg exit ${res.code}`).trim();
 				lastError = errText.slice(0, 200);
-				// 实际模型 Key 未匹配到 arkcli profile → 自动启动 SSO（每个 provider/model 每会话只尝试一次）
-				if (
-					res.code === 1 &&
-					shouldAutoSso() &&
-					errText.includes("未匹配到任何 arkcli profile") &&
-					!ssoInFlight
-				) {
+				// 未认证（实际模型 Key 未匹配到 arkcli profile / arkcli 未登录）→ 直接给出 SSO 认证链接
+				if (res.code === 1 && shouldAutoSso() && needsSsoForError(errText)) {
 					const m: any = (ctx as any).model;
 					const dedupeKey = `${m?.provider ?? ""}/${m?.id ?? ""}`;
 					if (!ssoAttempted.has(dedupeKey)) {
@@ -370,12 +403,23 @@ export default function (pi: ExtensionAPI) {
 				}
 			}
 		} catch (e: any) {
-			latest = null;
-			lastError = String(e?.message ?? e).slice(0, 200);
+			if (gen === refreshGeneration) {
+				latest = null;
+				lastError = String(e?.message ?? e).slice(0, 200);
+			} else {
+				schedulePending = true;
+			}
 		} finally {
 			inFlight = false;
 		}
-		render(ctx);
+		if (gen === refreshGeneration || !schedulePending) render(ctx);
+		const pending = pendingRefresh;
+		if (pending) {
+			pendingRefresh = null;
+			void refresh(pending.ctx, pending.force);
+		} else if (schedulePending) {
+			void refresh(capturedCtx ?? ctx, true);
+		}
 		return latest;
 	}
 
@@ -405,6 +449,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("model_select", async (_event, ctx) => {
 		// 模型/Provider 切换后重新按实际模型解析配额来源；先清掉旧模型的配额显示
+		refreshGeneration++;
 		latest = null;
 		lastError = null;
 		lastRendered = null;

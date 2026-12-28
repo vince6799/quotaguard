@@ -6,6 +6,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import {
   arkcliConfigPath,
+  expandPiValue,
   findModelMapping,
   loadArkcliProfiles,
   loadPiProvider,
@@ -153,6 +154,74 @@ test("resolveModelContext：未匹配到 profile 时标记 unmatched，配置映
   assert.deepEqual(findModelMapping({ "provider/model": { a: 1 } }, "provider", "model"), { a: 1 });
   assert.deepEqual(findModelMapping({ provider: { b: 2 } }, "provider", "model"), { b: 2 });
   assert.equal(findModelMapping(null, "p", "m"), null);
+});
+
+test("expandPiValue：支持 $NAME / ${NAME} / $$ / $! 与 !command 插值", () => {
+  const env = { ARK_TEST_KEY: "ark-expanded-key", EMPTY_KEY: "" };
+  assert.equal(expandPiValue("ark-literal", env), "ark-literal");
+  assert.equal(expandPiValue("$ARK_TEST_KEY", env), "ark-expanded-key");
+  assert.equal(expandPiValue("pre-${ARK_TEST_KEY}-post", env), "pre-ark-expanded-key-post");
+  assert.equal(expandPiValue("$EMPTY_KEY", env), "");
+  assert.equal(expandPiValue("$MISSING_VAR", env), "");
+  assert.equal(expandPiValue("$$NOT_A_VAR $!", env), "$NOT_A_VAR !");
+  assert.equal(expandPiValue("!printf 'ark-cmd-key\\n'", env), "ark-cmd-key");
+});
+
+test("resolveModelContext：models.json 中 $ENV / !command 形式的 apiKey 能解析并匹配 profile", () => {
+  const { dir, arkcliCfg } = makeEnv();
+  const piModels = path.join(dir, "models-interp.json");
+  fs.writeFileSync(
+    piModels,
+    JSON.stringify({
+      providers: {
+        "agent-plan-mid": { apiKey: "$ARK_MID_KEY", baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3", models: [{ id: "m" }] },
+        "agent-plan-cmd": { apiKey: "!printf 'ark-medium-extra'", baseUrl: "https://ark.cn-beijing.volces.com/api/plan/v3", models: [{ id: "m" }] },
+      },
+    }),
+  );
+  const env = { QG_ARKCLI_CONFIG: arkcliCfg, QG_PI_MODELS: piModels, HOME: dir, ARK_MID_KEY: "ark-medium-key" };
+
+  const byEnv = resolveModelContext({ env: { ...env, PI_PROVIDER: "agent-plan-mid", PI_MODEL: "m" } });
+  assert.equal(byEnv.apiKey, "ark-medium-key");
+  assert.equal(byEnv.profile, "agent-plan-medium");
+  assert.equal(byEnv.unmatched, false);
+
+  const byCmd = resolveModelContext({ env: { ...env, PI_PROVIDER: "agent-plan-cmd", PI_MODEL: "m" } });
+  assert.equal(byCmd.apiKey, "ark-medium-extra");
+  assert.equal(byCmd.profile, "agent-plan-medium");
+});
+
+test("resolveModelContext：有 providerName 但解析不到 API Key → unmatched（不回退默认 profile）", () => {
+  const { env } = makeEnv();
+  const ctx = resolveModelContext({ env: { ...env, PI_PROVIDER: "provider-not-in-models", QG_MODEL_API_KEY: "" } });
+  assert.equal(ctx.apiKey, "");
+  assert.equal(ctx.unmatched, true);
+  assert.equal(ctx.missingApiKey, true);
+  assert.equal(ctx.unmatchedReason, "no-key");
+});
+
+test("cli: 无法解析实际模型 API Key → 报错退出 1（不回退默认 profile 额度）", async () => {
+  const { dir, env } = makeEnv();
+  const emptyModels = path.join(dir, "models-empty.json");
+  fs.writeFileSync(emptyModels, JSON.stringify({ providers: { "agent-plan": { models: [{ id: "m" }] } } }));
+  const io = capture();
+  const code = await main(["check"], {
+    ...io,
+    env: { ...env, QG_PI_MODELS: emptyModels, PI_PROVIDER: "agent-plan", PI_MODEL: "m", QG_CONFIG: path.join(dir, "none.json") },
+  });
+  assert.equal(code, 1);
+  assert.match(io.text().stderr, /无法解析实际模型 Provider "agent-plan" 的 API Key/);
+
+  // models.json 有该 provider 但没有 apiKey → 同样不能回退默认 profile
+  const noKeyModels = path.join(dir, "models-no-key.json");
+  fs.writeFileSync(noKeyModels, JSON.stringify({ providers: { "agent-plan": { models: [{ id: "m" }] } } }));
+  const io2 = capture();
+  const code2 = await main(["check"], {
+    ...io2,
+    env: { ...env, QG_PI_MODELS: noKeyModels, PI_PROVIDER: "agent-plan", PI_MODEL: "m", QG_CONFIG: path.join(dir, "none2.json") },
+  });
+  assert.equal(code2, 1);
+  assert.match(io2.text().stderr, /无法解析实际模型 Provider/);
 });
 
 test("limits：env 优先于配置，别名与非法值", () => {

@@ -148,11 +148,11 @@ qg update                     # 更新代码并按 install.json 重装适配器
 - `models`：按当前实际模型/Provider 解析配额 profile 与 limits。查找键顺序：`provider/model` → `provider` → `model`；值可含 `profile`、`limits`、`allowDefault`
 - **模型上下文解析**（避免展示错订阅的额度）：
   1. 模型 Provider / 模型 ID 来源：CLI `--model-provider` / `--model` > env `QG_MODEL_PROVIDER` / `QG_MODEL` > env `PI_PROVIDER` / `PI_MODEL`
-  2. API Key 来源：env `QG_MODEL_API_KEY` > Pi 配置（`$QG_PI_MODELS` 或 `${PI_AGENT_DIR:-~/.pi/agent}/models.json` 中 `providers[provider].apiKey`）；baseUrl 同理取 `QG_MODEL_BASE_URL` > Pi 配置
+  2. API Key 来源：env `QG_MODEL_API_KEY` > Pi 配置（`$QG_PI_MODELS` 或 `${PI_AGENT_DIR:-~/.pi/agent}/models.json` 中 `providers[provider].apiKey`）；baseUrl 同理取 `QG_MODEL_BASE_URL` > Pi 配置。支持 Pi models.json 的 `$NAME` / `${NAME}` / `$!` / `$$` 插值与 `!command`（5s 超时）
   3. 用 API Key 匹配 arkcli 配置（`$QG_ARKCLI_CONFIG` 或 `~/.arkcli/config.yaml`）里 profiles 的 `api_key` 或 `available_api_keys`；匹配到则查询时带 `--profile <name>`
   4. API Key 未匹配到 profile 时，若 `models` 映射配置了 `profile` 则使用该 `profile`
-  5. 对 `volcengine-agent-plan`：若存在 providerName + apiKey 但没解析到 profile，且映射未配置 `profile` 也未配置 `allowDefault: true`，CLI 会报错并隐藏状态栏（不会误用默认 profile 的额度）；设置为 `allowDefault: true` 可使用默认 profile
-  6. 无 providerName/apiKey 时使用 arkcli 默认 profile
+  5. 对 `volcengine-agent-plan`：若存在 providerName 但无法解析 API Key（`missingApiKey`）或 API Key 未匹配到任何 profile，且映射未配置 `profile` 也未配置 `allowDefault: true`，CLI 会报错并隐藏状态栏（不会回退默认 profile 误用其他订阅的额度）；设置为 `allowDefault: true` 可使用默认 profile
+  6. 无 providerName（未识别当前模型）时使用 arkcli 默认 profile
 - 其他 env：`QG_PROVIDER`、`QG_ARKCLI_BIN` / `ARKCLI_BIN`、`QG_CALLER_NAME`（默认 `quotaguard`，兼容 `AFP_CALLER_NAME`）、`QG_CACHE_DIR`、`QG_CACHE_TTL`、`QG_CONFIG`、`QG_PI_MODELS`、`QG_ARKCLI_CONFIG`
 - `qg config` 展示：配置路径、生效 provider、cacheTtlSeconds、阈值（含 buffer）、limits、模型上下文（provider/model/profile/unmatched/apiKey 后 4 位）；`--format json` 输出结构化结果
 
@@ -200,8 +200,8 @@ qg thresholds reset mo                         # 仅删除某个窗口的 thresh
   - 扩展命令 `/qg`：强制刷新并展示配额明细
   - footer 状态键 `qg`：`QG 5h X% (used/total) · wk Y% [soft|hard]`，只展示有限制的窗口；无配额限制时清除显示
   - 刷新时机：`session_start`、`turn_end`、`agent_settled`、`tool_execution_end`（8s 节流）、每 60s，以及 `model_select`（先清旧显示再按新模型刷新）
-  - 通过 `qg check --format json` 取数，并把当前 `ctx.model.provider/id` 与 `modelRegistry.getProviderAuth()` 的 apiKey/baseUrl 以 `QG_MODEL_*` 传给 qg
-  - 若 qg 报“未匹配到任何 arkcli profile”，默认自动启动火山 SSO 两段式登录：`arkcli auth login volc-sso --no-browser` 获取 URL，然后在 pi TUI 输入框粘贴 base64 授权码，再执行 `arkcli auth login --no-browser --code <code>`；设置 `QG_AUTO_SSO=0` 可关闭
+  - 通过 `qg check --format json` 取数，并把当前 `ctx.model.provider/id` 与 `modelRegistry.getProviderAuth()` 解析出的 `auth.apiKey`/`auth.baseUrl` 以 `QG_MODEL_*` 传给 qg；切换模型/Provider 时若正在查询会排队并用新模型重新查询（丢弃旧结果）
+  - 若 qg 报“未匹配到任何 arkcli profile”或 arkcli 未登录（`NotLogin`/`arkcli auth login`/`未登录`），默认自动启动火山 SSO 两段式登录：`arkcli auth login volc-sso --no-browser` 获取 URL，通过 widget + notify 直接给出认证链接，然后在 pi TUI 输入框粘贴 base64 授权码，再执行 `arkcli auth login --no-browser --code <code>`；设置 `QG_AUTO_SSO=0` 可关闭；切换模型/Provider 时重置尝试记录并重新触发
   - 查询失败显示 `QG ? (query failed)`；安装后需在 pi 中执行 `/reload`
 - **Claude Code**：`~/.claude/statusline.sh` + `~/.claude/hooks/qg-gate.cjs`（项目级为 `$PWD/.claude/...`）
   - 未加 `--merge-settings` 时 install.sh 只打印 `settings.json` 配置片段，需手动粘贴；加了则自动合并并备份 `settings.json.bak`

@@ -19,6 +19,37 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+/**
+ * 展开 Pi models.json 中的凭据值：支持 `!command`、`$NAME` / `${NAME}` 插值
+ * （与 Pi 的 models.json 语法一致；`$$` → `$`，`$!` → `!`）。
+ * @param {string} raw
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function expandPiValue(raw, env = process.env) {
+  if (typeof raw !== "string" || raw === "") return "";
+  if (raw.startsWith("!")) {
+    try {
+      const out = execFileSync("bash", ["-c", raw.slice(1)], {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+        timeout: 5_000,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      return out.trim();
+    } catch {
+      return "";
+    }
+  }
+  return raw.replace(/\$\$|\$!|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, braced, bare) => {
+    if (m === "$$") return "$";
+    if (m === "$!") return "!";
+    const name = braced ?? bare;
+    const v = env?.[name];
+    return v === undefined ? "" : String(v);
+  });
+}
 
 export function piModelsPath(env = process.env) {
   if (env.QG_PI_MODELS) return path.resolve(env.QG_PI_MODELS);
@@ -49,8 +80,8 @@ export function loadPiProvider(providerName, env = process.env) {
   if (!p) return null;
   return {
     name: providerName,
-    apiKey: typeof p.apiKey === "string" ? p.apiKey : "",
-    baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
+    apiKey: typeof p.apiKey === "string" ? expandPiValue(p.apiKey, env) : "",
+    baseUrl: typeof p.baseUrl === "string" ? expandPiValue(p.baseUrl, env) : "",
     models: Array.isArray(p.models) ? p.models.map((m) => m?.id).filter(Boolean) : [],
   };
 }
@@ -162,6 +193,7 @@ export function resolveModelContext(opts = {}) {
   if (matched) profile = matched.name;
   if (!profile && mapping?.profile) profile = String(mapping.profile);
 
+  const missingApiKey = Boolean(providerName && !apiKey && !profile);
   return {
     providerName,
     modelId,
@@ -170,6 +202,10 @@ export function resolveModelContext(opts = {}) {
     mapping,
     profile,
     matchedProfile: matched ? { name: matched.name, planTier: matched.planTier, type: matched.type } : null,
-    unmatched: Boolean(providerName && apiKey && !profile),
+    // 有 providerName 但既没解析到 profile（也没有通过配置映射指定 profile/allowDefault）时均视为未匹配，
+    // 避免悄悄回退到 arkcli 默认 profile，把另一个订阅的额度当成当前模型的额度展示。
+    unmatched: Boolean(providerName && !profile),
+    missingApiKey,
+    unmatchedReason: !providerName || profile ? null : missingApiKey ? "no-key" : "no-profile",
   };
 }

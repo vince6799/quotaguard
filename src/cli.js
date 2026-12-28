@@ -157,9 +157,13 @@ export async function main(argv, io = {}) {
       !ctx.mapping?.allowDefault
     ) {
       throw new Error(
-        `实际模型 Provider "${ctx.providerName}" 的 API Key 未匹配到任何 arkcli profile；` +
-          `请为对应账号创建/登录 arkcli profile，或在 config.json 的 models 中配置 "${ctx.providerName}": { "profile": "..." }` +
-          `（如确需使用默认 profile，可设 "allowDefault": true）`,
+        ctx.missingApiKey
+          ? `无法解析实际模型 Provider "${ctx.providerName}" 的 API Key（models.json 缺失，或 $ENV / !command 为空）；` +
+              `请检查 Pi 的 models.json / 环境变量，或在 config.json 的 models 中配置 "${ctx.providerName}": { "profile": "..." }` +
+              `（如确需使用默认 profile，可设 "allowDefault": true）`
+          : `实际模型 Provider "${ctx.providerName}" 的 API Key 未匹配到任何 arkcli profile；` +
+              `请为对应账号创建/登录 arkcli profile，或在 config.json 的 models 中配置 "${ctx.providerName}": { "profile": "..." }` +
+              `（如确需使用默认 profile，可设 "allowDefault": true）`,
       );
     }
 
