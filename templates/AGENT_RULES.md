@@ -16,7 +16,7 @@
 ## 1. Quota monitoring rules
 
 - **What is monitored**: AI subscription quota (by default the **5h window** of Volcengine Agent Plan Personal drives task pacing, while the **weekly window** protects the weekly cap: once weekly is exhausted, calls fail even if 5h has headroom).
-- **Status bar display**: The Pi adapter renders `QG 5h X% (used/total) · wk Y% [soft|hard]` in the footer (only windows with limits; `mo Z%` is appended when monthly is enabled; nothing is shown when there are no quota limits). It refreshes on session_start/turn_end/agent_settled/tool_execution_end and every 60s (read-only query, consumes no model tokens); `/qg` forces a refresh and shows details. The Claude Code adapter provides a statusline script and hook; the Codex adapter provides an AGENTS.md rule snippet and wrapper script. The status bar is informational only; **the stop decision is based on the `qg check` exit code**.
+- **Status bar display**: The Pi adapter renders `QG 5h X% (used/total) · wk Y% [soft|hard]` in the footer (only windows with limits; `mo Z%` is appended when monthly is enabled; nothing is shown when there are no quota limits). It refreshes on session_start/turn_end/agent_settled/tool_execution_end and every 60s (read-only query, consumes no model tokens); `/qg` forces a refresh and shows details. The omp (Oh My Pi) adapter provides the same footer status plus `/qg` / `/qg-sso`; the Claude Code adapter provides a statusline script and hook; the Codex adapter provides an AGENTS.md rule snippet and wrapper script. The status bar is informational only; **the stop decision is based on the `qg check` exit code**.
 - **Query command**:
   ```bash
   qg check

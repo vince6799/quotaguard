@@ -222,7 +222,7 @@ qg thresholds reset mo                         # 仅删除某个窗口的 thresh
   - 刷新时机：`session_start`、`turn_end`、`agent_settled`、`tool_execution_end`（8s 节流）、每 60s，以及 `model_select`（先清旧显示再按新模型刷新）
   - 通过 `qg check --format json` 取数，并把当前 `ctx.model.provider/id` 与 `modelRegistry.getProviderAuth()` 解析出的 `auth.apiKey`/`auth.baseUrl` 以 `QG_MODEL_*` 传给 qg；切换模型/Provider 时若正在查询会排队并用新模型重新查询（丢弃旧结果）
   - **注意**：Pi 的 `pi.exec` 不支持 `env` 选项（子进程只继承宿主 `process.env`），适配器用 `env KEY=VALUE ... <cmd>` 包装命令注入 `QG_MODEL_*` / `QG_CALLER_NAME` / `ARKCLI_NO_UPDATE_NOTIFIER`；直接修改 `pi.exec` 的 `options.env` 不会生效
-  - 切换模型/Provider 时主动检查该 provider 是否解析到 API Key：无认证或 qg 报“未匹配到任何 arkcli profile”/“无法解析实际模型 Provider”/arkcli 未登录（`NotLogin`/`arkcli auth login`/`未登录`）时，默认自动启动火山 SSO 两段式登录：`arkcli auth login volc-sso --no-browser` 获取 URL，通过 widget + notify 直接给出认证链接（状态栏显示 `QG 需 SSO 认证（见链接）`），然后在 pi TUI 输入框粘贴 base64 授权码，再执行 `arkcli auth login --no-browser --code <code>`；SSO 提示会标出当前 provider/model；`QG_AUTO_SSO` 控制链接打开方式：`0` = 只能手动 copy（显示链接）；`1` = 自动用系统浏览器打开 SSO URL（`open` / `xdg-open` / `gio open` / `wslview` / `cmd start`），打开失败自动切换到手动 copy；`auto`（默认/未设置）= 认证时弹出两个选项（**1.** 自动打开，失败后自动切手动；**2.** 手动 copy/显示链接）；若选择器不可用或被取消，会回退为输入框输入 `1` 或 `2`（默认 2）；切换模型/Provider 时重置尝试记录并重新触发（SSO 进行中切换时排队，完成后按最新 provider 重新触发）
+  - 切换模型/Provider 时主动检查该 provider 是否解析到 API Key：无认证或 qg 报 “does not match any arkcli profile” / “cannot resolve API key for active model provider” / arkcli 未登录（`NotLogin` / `arkcli auth login` / `not logged in`）时，默认自动启动火山 SSO 两段式登录：`arkcli auth login volc-sso --no-browser` 获取 URL，通过 widget + notify 直接给出认证链接（状态栏显示 `QG requires SSO: <provider> (see link)`），然后在 pi TUI 输入框粘贴 base64 授权码，再执行 `arkcli auth login --no-browser --code <code>`；SSO 提示会标出当前 provider/model；`QG_AUTO_SSO` 控制链接打开方式：`0` = 只能手动 copy（显示链接）；`1` = 自动用系统浏览器打开 SSO URL（`open` / `xdg-open` / `gio open` / `wslview` / `cmd start`），打开失败自动切换到手动 copy；`auto`（默认/未设置）= 认证时弹出两个选项（**1.** 自动打开，失败后自动切手动；**2.** 手动 copy/显示链接）；若选择器不可用或被取消，会回退为输入框输入 `1` 或 `2`（默认 2）；SSO 失败/未输入授权码后下次刷新可重新自动触发，也可随时用 `/qg-sso` 重新登录；切换模型/Provider 时重置尝试记录并重新触发（SSO 进行中切换时排队，完成后按最新 provider 重新触发）
   - 查询失败显示 `QG ? (query failed)`；安装后需在 pi 中执行 `/reload`
 - **Claude Code**：`~/.claude/statusline.sh` + `~/.claude/hooks/qg-gate.cjs`（项目级为 `$PWD/.claude/...`）
   - 未加 `--merge-settings` 时 install.sh 只打印 `settings.json` 配置片段，需手动粘贴；加了则自动合并并备份 `settings.json.bak`
@@ -230,10 +230,10 @@ qg thresholds reset mo                         # 仅删除某个窗口的 thresh
   - `qg-gate.cjs` 作为 `UserPromptSubmit` hook：读取 stdin 事件，执行 `qg check --format json`，soft/hard 时通过 `hookSpecificOutput.additionalContext`（或 `systemMessage`）注入停工约束；查询失败静默退出 0；`QG_HOOK_BLOCK=1` 且 hard 时退出 2 阻断
   - 若原已有 `statusLine`：`--merge-settings` 会把原命令保存到 `quotaguard-statusline.orig`，生成 `quotaguard-statusline.sh` 包装脚本（先输出原内容，再以新行追加 QG 状态）；重复安装只更新 wrapper，不重复追加；卸载时恢复原 `statusLine`
 - **omp（Oh My Pi）**：`~/.omp/agent/extensions/quotaguard.ts`（项目级 `$PWD/.omp/extensions/quotaguard.ts`；尊重 `PI_CONFIG_DIR`、`OMP_PROFILE`/`PI_PROFILE` 命名 profile 与 `PI_CODING_AGENT_DIR`）
-  - 提供 `/qg` 命令与 footer 状态键 `qg`，显示规则同 Pi
+  - 提供 `/qg` 与 `/qg-sso` 命令以及 footer 状态键 `qg`，显示规则同 Pi
   - 刷新时机：`session_start`、`session_switch`、`turn_end`、`tool_execution_end`、`agent_end`、每 60s；omp 没有 `model_select` 事件，适配器在刷新触发时检测模型/Provider 变化并立即按新模型重新查询
   - 通过 omp 的 model registry 解析认证（有 `getProviderAuth` 时用它，否则用 `getApiKeyForProvider` / `getApiKeyWithCredentialForProvider` 与 `getProviderBaseUrl`），并回退读取 omp `models.yml`（`providers.<id>.apiKey` 环境变量引用、`baseUrl`）解析模型上下文
-  - 未认证时同样自动给出火山 SSO 认证链接（提示包含 provider/model；`QG_AUTO_SSO=0` 手动 copy、`1` 自动打开失败回退手动、`auto` 默认认证时弹出 1 自动/2 手动两个选项）；安装后在 omp 中执行 `/reload`
+  - 未认证时同样自动给出火山 SSO 认证链接（提示包含 provider/model；`QG_AUTO_SSO=0` 手动 copy、`1` 自动打开失败回退手动、`auto` 默认认证时弹出 1 自动/2 手动两个选项，无选择器时回退输入 `1`/`2`；失败后下次刷新可重试）；安装后在 omp 中执行 `/reload`
 - **Codex**：`~/.codex/qg-check.sh`（项目级 `$PWD/.codex/qg-check.sh`）
   - 用法 `./.codex/qg-check.sh [--quiet]`：内部执行 `qg check --format line`，退出码同 `qg check`（0/2/3/1）
   - 正常输出一行 `QG ... (level=...)`；soft/hard 追加 ACTION 提示；查询失败输出 `QG ? (query failed)` 并退出 1（`--quiet` 静默）；无配额限制静默退出 0
@@ -391,7 +391,7 @@ ls -la ~/.local/bin/qg \
   ~/.codex/qg-check.sh 2>/dev/null
 ```
 
-以上均不存在即清理完成；在 Pi 中执行 `/reload`，重启 Claude Code / Codex 会话以应用设置变更。
+以上均不存在即清理完成；在 Pi 与 omp 中执行 `/reload`，重启 Claude Code / Codex 会话以应用设置变更。
 
 ## 状态栏共存说明
 
@@ -418,7 +418,7 @@ src/providers/volcengine.js  # arkcli usage plan 查询与解析
 adapters/pi/quotaguard.ts    # Pi footer 扩展（/qg、自动 SSO）
 adapters/claude/             # statusline.sh + hooks/qg-gate.cjs + rules-snippet.md
 adapters/codex/              # agents-snippet.md + qg-check.sh
-adapters/omp/quotaguard.ts   # omp（Oh My Pi）footer 扩展（/qg、自动 SSO）
+adapters/omp/quotaguard.ts   # omp（Oh My Pi）footer 扩展（/qg、/qg-sso、自动 SSO）
 templates/                   # AGENT_RULES.md / HANDOVER.md 模板
 scripts/install.sh           # 跨 Agent 安装/更新/卸载、bootstrap
 test/                        # 单元测试与 mock 数据

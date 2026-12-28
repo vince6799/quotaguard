@@ -219,7 +219,7 @@ Behavior in each agent after installation:
   - Refresh triggers: `session_start`, `turn_end`, `agent_settled`, `tool_execution_end` (8s throttle), every 60s, and `model_select` (clears old display, then refreshes for the new model)
   - Queries via `qg check --format json` and passes the current `ctx.model.provider/id` and the `auth.apiKey`/`auth.baseUrl` resolved by `modelRegistry.getProviderAuth()` to qg via `QG_MODEL_*`; if a query is in flight during a model/provider switch, the refresh is queued and re-run with the new model (stale results discarded)
   - **Note**: Pi's `pi.exec` does not support an `env` option (the child process only inherits the host `process.env`); the adapter wraps the command with `env KEY=VALUE ... <cmd>` to inject `QG_MODEL_*` / `QG_CALLER_NAME` / `ARKCLI_NO_UPDATE_NOTIFIER`; setting `options.env` on `pi.exec` has no effect
-  - On model/provider switch the adapter proactively checks whether the provider resolves an API key; when unauthenticated or qg reports "does not match any arkcli profile" / "cannot resolve API key for active model provider" / arkcli not logged in (`NotLogin` / `arkcli auth login` / `not logged in`), it starts the Volcengine two-step SSO login automatically by default: `arkcli auth login volc-sso --no-browser` yields a URL, shown directly via widget + notify (status bar shows `QG requires SSO (see link)`), then paste the base64 authorization code into the pi TUI input prompt, which runs `arkcli auth login --no-browser --code <code>`; SSO prompts include the active provider/model; `QG_AUTO_SSO` controls how the link opens: `0` = manual copy only (show the link), `1` = open the SSO URL in the system browser automatically (`open` / `xdg-open` / `gio open` / `wslview` / `cmd start`) and fall back to manual copy if opening fails, `auto` (default/unset) = ask at auth time with two options (**1.** auto-open browser, falling back to manual copy on failure; **2.** manual copy/show link); if the selector is unavailable or cancelled, a typed prompt asks for `1` or `2` (default `2`); attempts are reset and re-triggered on model/provider switch (switching while SSO is in flight queues and re-triggers for the latest provider)
+  - On model/provider switch the adapter proactively checks whether the provider resolves an API key; when unauthenticated or qg reports "does not match any arkcli profile" / "cannot resolve API key for active model provider" / arkcli not logged in (`NotLogin` / `arkcli auth login` / `not logged in`), it starts the Volcengine two-step SSO login automatically by default: `arkcli auth login volc-sso --no-browser` yields a URL, shown directly via widget + notify (status bar shows `QG requires SSO: <provider> (see link)`), then paste the base64 authorization code into the pi TUI input prompt, which runs `arkcli auth login --no-browser --code <code>`; SSO prompts include the active provider/model; `QG_AUTO_SSO` controls how the link opens: `0` = manual copy only (show the link), `1` = open the SSO URL in the system browser automatically (`open` / `xdg-open` / `gio open` / `wslview` / `cmd start`) and fall back to manual copy if opening fails, `auto` (default/unset) = ask at auth time with two options (**1.** auto-open browser, falling back to manual copy on failure; **2.** manual copy/show link); if the selector is unavailable or cancelled, a typed prompt asks for `1` or `2` (default `2`); a failed/abandoned SSO re-arms the automatic prompt on the next refresh, and `/qg-sso` restarts login on demand; attempts are reset and re-triggered on model/provider switch (switching while SSO is in flight queues and re-triggers for the latest provider)
   - Query failure shows `QG ? (query failed)`; after installation run `/reload` in pi
 - **Claude Code**: `~/.claude/statusline.sh` + `~/.claude/hooks/qg-gate.cjs` (project: `$PWD/.claude/...`)
   - Without `--merge-settings`, install.sh only prints the `settings.json` snippet for manual pasting; with it, it merges automatically and backs up `settings.json.bak`
@@ -230,7 +230,8 @@ Behavior in each agent after installation:
   - Extension command `/qg` and footer status key `qg`, same display rules as Pi
   - Refresh triggers: `session_start`, `session_switch`, `turn_end`, `tool_execution_end`, `agent_end`, every 60s; omp has no `model_select` event, so the adapter detects model/provider changes on refresh triggers and requeries immediately
   - Resolves provider auth through omp's model registry (`getProviderAuth` when present, otherwise `getApiKeyForProvider` / `getApiKeyWithCredentialForProvider`, plus `getProviderBaseUrl`) and falls back to omp `models.yml` (`providers.<id>.apiKey` env-var references, `baseUrl`) for model context
-  - Same automatic Volcengine SSO link flow when unauthenticated (includes provider/model; `QG_AUTO_SSO=0` manual copy, `1` auto-open with manual fallback, `auto` (default) ask 1 auto / 2 manual); run `/reload` in omp after installation
+  - Extension command `/qg-sso`: restart the Volcengine SSO login for the active provider
+  - Same automatic Volcengine SSO link flow when unauthenticated (includes provider/model; `QG_AUTO_SSO=0` manual copy, `1` auto-open with manual fallback, `auto` (default) ask 1 auto / 2 manual, with typed `1`/`2` fallback when no selector; failed/abandoned SSO retries on next refresh); run `/reload` in omp after installation
 - **Codex**: `~/.codex/qg-check.sh` (project: `$PWD/.codex/qg-check.sh`)
   - Usage `./.codex/qg-check.sh [--quiet]`: runs `qg check --format line`, exit code same as `qg check` (0/2/3/1)
   - Normal output is one line `QG ... (level=...)`; soft/hard append an ACTION line; query failure prints `QG ? (query failed)` and exits 1 (`--quiet` silences it); no quota limits exits 0 silently
@@ -388,7 +389,7 @@ ls -la ~/.local/bin/qg \
   ~/.codex/qg-check.sh 2>/dev/null
 ```
 
-If none of these exist, cleanup is complete; run `/reload` in Pi and restart Claude Code / Codex sessions to apply settings changes.
+If none of these exist, cleanup is complete; run `/reload` in Pi and omp, and restart Claude Code / Codex sessions to apply settings changes.
 
 ## Status bar coexistence
 
@@ -415,7 +416,7 @@ src/providers/volcengine.js  # arkcli usage plan query and parsing
 adapters/pi/quotaguard.ts    # Pi footer extension (/qg, auto SSO)
 adapters/claude/             # statusline.sh + hooks/qg-gate.cjs + rules-snippet.md
 adapters/codex/              # agents-snippet.md + qg-check.sh
-adapters/omp/quotaguard.ts   # omp (Oh My Pi) footer extension (/qg, auto SSO)
+adapters/omp/quotaguard.ts   # omp (Oh My Pi) footer extension (/qg, /qg-sso, auto SSO)
 templates/                   # AGENT_RULES.md / HANDOVER.md templates
 scripts/install.sh           # cross-agent install/update/uninstall, bootstrap
 test/                        # unit tests and mock data

@@ -172,7 +172,7 @@ quotaguard/
 说明：
 - 语言选型采用**零依赖 ESM JavaScript（Node 20+）**，无需构建步骤（符合计划中「单一零依赖脚本构建」选项）。
 - 自适应护栏默认 `buffer=8`；在默认阈值 75/85 下它不会单独触发（5h 已在 soft 区间），仅在自定义阈值（如 `QG_SOFT=80 QG_HARD=85`）或缓冲调大时生效——与 `passwdCask/docs/AGENT_RULES.md:39` 语义一致。
-- 未完成（后续）：真实多 Provider（anthropic/openai/cursor）实现、同步发布到 npm。
+- 未完成（后续）：计划中的 Provider（claude-subscription / codex-subscription / google-ai-subscription，详见 `docs/PROVIDERS.md`）实现、同步发布到 npm。
 
 ### 补充变更（按限制展示 + 每窗口阈值可配置 0=不限制）
 
@@ -257,3 +257,11 @@ quotaguard/
   - `google-ai-subscription`（Google AI Pro/Ultra / Gemini Code Assist）：配额窗口可能为 daily/per-model，需要映射到 5h/weekly/monthly 或扩展窗口定义；数据源候选：Gemini CLI / Code Assist 认证与配额接口。
 - 实现要点：新增 `src/providers/<name>.js`，在 `src/providers/interface.js` 注册别名；扩展 `src/core/model-context.js` 将当前 Pi/CLI 模型 provider（anthropic/openai/google）映射到对应账号/凭据；加 mock fixture 与单测；同步 `qg providers`、README、PLAN。
 - 多订阅同时展示仍属 Phase 5 的独立演进；当前缓存按 provider/profile 隔离，策略评估可复用。
+
+### 补充变更（omp 适配、Provider 识别与 SSO 交互）
+
+- **omp（Oh My Pi）适配**：`scripts/install.sh` 新增 `omp` 目标/自动探测/项目级/卸载，尊重 `PI_CONFIG_DIR`、`OMP_PROFILE`/`PI_PROFILE`、`PI_CODING_AGENT_DIR`；新增 `adapters/omp/quotaguard.ts`（Pi 兼容扩展 API，`/qg`、`/qg-sso`、footer 状态；omp 无 `model_select` 事件，改为在刷新触发时检测模型变化；认证解析优先 omp registry 的 `getApiKeyForProvider`/`getProviderCredential...`/`getProviderBaseUrl`，回退 `models.yml`）；`src/core/model-context.js` 支持解析 omp `models.yml`/`models.yaml`/`models.json`（`providers.<id>.apiKey` 环境变量引用与 `baseUrl`）。
+- **Provider/订阅识别**：新增 `src/core/credential-detect.js`，按运行时模型上下文 + baseUrl host/path + 本地凭据存储（arkcli、Claude Code、Codex、Gemini/gcloud ADC）分层检测，`qg config` 输出 `detectedProvider` 行/JSON 字段；文档见 `docs/PROVIDERS.md`（含路线图：Claude Code / Codex / Google AI 订阅计划）。
+- **SSO 交互**：链接提示包含当前 provider/model；`QG_AUTO_SSO=0` 手动 copy、`=1` 自动打开浏览器（失败回退手动 copy）、`=auto`（默认/未设置）认证时弹出两个选项（1 自动/2 手动），无选择器或被取消时回退输入 `1`/`2`；新增 `/qg-sso` 重新登录命令；SSO 失败/未粘贴授权码后下次刷新可重新触发；Pi/omp 均通过 `env KEY=VALUE` 包装（`pi.exec` 不支持 `env` 选项）。
+- **输出语言/文档/Pages**：所有 CLI/脚本/适配器/模板输出改为英文；README 提供英文（`README.md`）与简体中文（`README.zh-CN.md`）；GitHub Pages 中英文（`docs/index.html`、`docs/zh-CN/index.html`，`peaceiris/actions-gh-pages` 发布到 `gh-pages` 分支，需在仓库 Settings → Pages 选择 `gh-pages` / root）。
+- 测试：`npm test` 93/93 通过（新增 omp 安装/模型解析、credential-detect、SSO 模式相关用例）。

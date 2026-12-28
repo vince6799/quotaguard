@@ -59,6 +59,8 @@ Multi-subscription display (showing several providers at once) is a separate Pha
 
 ## Identifying the provider and subscription
 
+`qg config` already reports a `detectedProvider` line/field (implemented in `src/core/credential-detect.js`): it combines the runtime model context, baseUrl classification and local credential stores described below, returning provider id, family, subscription flag, confidence, auth mode/tier/profile/account suffix/source and the signals used. Planned providers can reuse this module and add their own auth store readers.
+
 `baseUrl` is a useful first signal but it is **not sufficient** on its own: the same base URL can serve multiple accounts/subscriptions (for example two Agent Plan tiers), proxies and OpenAI-compatible aggregators reuse standard-looking URLs, and a provider can be accessed through a custom gateway URL. Use layered detection and never guess across accounts.
 
 Recommended precedence:
