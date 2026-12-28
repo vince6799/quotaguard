@@ -126,6 +126,56 @@ test("install.sh: --uninstall 移除管理的文件与 CLI 软链", () => {
   assert.ok(fs.existsSync(path.join(sb.claude, "settings.json")));
 });
 
+test("install.sh: 独立脚本（模拟 curl | bash）从远程 bootstrap 并安装", () => {
+  const sb = sandboxEnv();
+  const standalone = fs.mkdtempSync(path.join(os.tmpdir(), "qg-curl-"));
+  const script = path.join(standalone, "install.sh");
+  fs.copyFileSync(path.join(ROOT, "scripts/install.sh"), script);
+  const bootHome = path.join(sb.home, ".local/share/quotaguard");
+  // 用本地仓库路径模拟 GitHub 远程（git clone 本地路径无需网络）
+  const r = spawnSync(script, ["--target", "claude"], {
+    encoding: "utf8",
+    cwd: standalone,
+    env: { ...sb.env, QG_HOME: bootHome, QG_REPO_URL: ROOT },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /bootstrap:/);
+  assert.ok(fs.existsSync(path.join(bootHome, "bin/qg.js")));
+  assert.ok(exists(path.join(sb.claude, "statusline.sh")));
+  assert.ok(exists(path.join(sb.claude, "hooks/qg-gate.cjs")));
+  // CLI 软链指向 bootstrap 拉取的仓库
+  const cli = path.join(sb.bin, "qg");
+  assert.equal(fs.realpathSync(cli), fs.realpathSync(path.join(bootHome, "bin/qg.js")));
+});
+
+test("install.sh: bootstrap tarball 回退路径", () => {
+  const sb = sandboxEnv();
+  const standalone = fs.mkdtempSync(path.join(os.tmpdir(), "qg-curl-"));
+  const script = path.join(standalone, "install.sh");
+  fs.copyFileSync(path.join(ROOT, "scripts/install.sh"), script);
+
+  // 构造 GitHub archive 形态的 tarball（顶层目录 quotaguard-main/）
+  const stageParent = fs.mkdtempSync(path.join(os.tmpdir(), "qg-tar-"));
+  const stage = path.join(stageParent, "quotaguard-main");
+  fs.cpSync(ROOT, stage, {
+    recursive: true,
+    filter: (src) => !src.includes("/.git") && !src.endsWith(".DS_Store"),
+  });
+  const tarFile = path.join(stageParent, "main.tar.gz");
+  const tar = spawnSync("tar", ["-czf", tarFile, "-C", stageParent, "quotaguard-main"], { encoding: "utf8" });
+  assert.equal(tar.status, 0, tar.stderr);
+
+  const bootHome = path.join(sb.home, ".local/share/quotaguard-tar");
+  const r = spawnSync(script, ["--target", "codex"], {
+    encoding: "utf8",
+    cwd: standalone,
+    env: { ...sb.env, QG_HOME: bootHome, QG_PREFER_TARBALL: "1", QG_TARBALL_URL: `file://${tarFile}` },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(bootHome, "bin/qg.js")));
+  assert.ok(exists(path.join(sb.codex, "qg-check.sh")));
+});
+
 test("install.sh: 自动检测到已安装 Agent", () => {
   const sb = sandboxEnv();
   fs.mkdirSync(sb.piAgent, { recursive: true });

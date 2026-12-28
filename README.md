@@ -12,6 +12,34 @@ AI 订阅配额守卫（Quota Guard）：统一查看 Agent Plan 等订阅的多
 
 ## 快速开始
 
+### 方式一：直接从 GitHub 安装（无需先 clone）
+
+```bash
+# 单行安装：自动把仓库拉取到 ~/.local/share/quotaguard 并安装 CLI + Agent 适配器
+curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
+
+# 带参数（如指定目标 Agent / 软链接 / 项目级）
+curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh \
+  | bash -s -- --target pi,claude --symlink
+```
+
+可用 env 覆盖：`QG_HOME`（默认 `~/.local/share/quotaguard`）、`QG_REF`（默认 `main`）、
+`QG_REPO_URL`（git 地址）、`QG_TARBALL_URL`（tar.gz 地址）、`QG_PREFER_TARBALL=1`（强制 tarball 下载）。
+
+### 方式二：git clone / npm 安装
+
+```bash
+git clone https://github.com/vince6799/quotaguard.git
+cd quotaguard && ./scripts/install.sh
+
+# 或通过 npm 从 GitHub 全局安装 qg CLI
+npm install -g github:vince6799/quotaguard
+# 或直接运行（不安装）
+npx -y github:vince6799/quotaguard check
+```
+
+### 使用
+
 ```bash
 # 安装（自动检测已安装的 Agent；默认 copy、global 作用域）
 ./scripts/install.sh

@@ -187,3 +187,11 @@ quotaguard/
 - README「阈值与退出码」表增加 monthly 列与退出码判定说明（任一已启用窗口 hard→3 / soft→2 / 无限制→0）。
 - monthly 阈值 env 支持 `QG_MONTHLY_SOFT/QG_MONTHLY_HARD` 及别名 `QG_MONTH_SOFT/QG_MONTH_HARD`（兼容 `AFP_*`）；config.json 的 `thresholds` 支持键名 `monthly` 或 `month`。
 - 模板与 Claude/Codex 规则片段同步 monthly 配置说明；测试补充别名用例，`npm test` 57/57 通过。
+
+### 补充变更（支持通过 GitHub 仓库直接安装）
+
+- `scripts/install.sh` 新增远程 bootstrap：当脚本脱离仓库单独运行（如 `curl -fsSL .../scripts/install.sh | bash`）时，
+  自动将仓库拉取到 `${QG_HOME:-~/.local/share/quotaguard}`（优先 `git clone --depth 1`，无 git 或 `QG_PREFER_TARBALL=1` 时用 GitHub archive tar.gz），
+  再执行安装；支持 `QG_REF` / `QG_REPO_URL` / `QG_TARBALL_URL` / `QG_HOME` 覆盖（支持镜像与离线包）。
+- 其他安装方式：`git clone` 后执行 `./scripts/install.sh`；`npm install -g github:vince6799/quotaguard`（已验证 `npm pack` 产物可全局安装并运行 `qg`）；`npx -y github:vince6799/quotaguard check`。
+- 测试新增 bootstrap clone 与 tarball 回退路径用例，`npm test` 59/59 通过；真实 `git clone https://github.com/vince6799/quotaguard.git` 验证可运行 `qg --version`。

@@ -8,6 +8,12 @@
 #   ./scripts/install.sh --project --with-rules   # 同时注入 AGENT_RULES.md / HANDOVER.md 模板与规则片段
 #   ./scripts/install.sh --uninstall --target pi,claude
 #
+# 直接从 GitHub 安装（无需先 clone；自动把仓库拉取到 ${QG_HOME:-~/.local/share/quotaguard} 后执行）:
+#   curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
+#   curl -fsSL .../scripts/install.sh | bash -s -- --target pi,claude --symlink
+#   QG_REF=main QG_HOME=~/.local/share/quotaguard 可覆盖分支/目录；
+#   QG_REPO_URL=<git-url> / QG_TARBALL_URL=<tar.gz-url> / QG_PREFER_TARBALL=1 可用于镜像或离线包。
+#
 # 选项:
 #   --target <list>     目标 Agent，逗号分隔：pi,claude,codex（可重复指定）
 #   --symlink          软链接模式（随 git pull 自动更新）；默认 copy
@@ -22,6 +28,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ORIG_ARGS=("$@")
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 MODE="copy"
@@ -33,7 +40,7 @@ MERGE_SETTINGS=0
 BIN_DIR="${QG_BIN_DIR:-$HOME/.local/bin}"
 
 usage() {
-    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -54,6 +61,50 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# --- GitHub 远程 bootstrap（curl | bash 或直接运行单独下载的 install.sh） ---
+if [ ! -f "$REPO_DIR/bin/qg.js" ]; then
+    BOOT_HOME="${QG_HOME:-$HOME/.local/share/quotaguard}"
+    REPO_URL="${QG_REPO_URL:-https://github.com/vince6799/quotaguard.git}"
+    REF="${QG_REF:-main}"
+    TARBALL_URL="${QG_TARBALL_URL:-https://github.com/vince6799/quotaguard/archive/refs/heads/${REF}.tar.gz}"
+    echo "bootstrap: 本地无仓库，拉取 quotaguard ($REF) 到 $BOOT_HOME ..." >&2
+    mkdir -p "$(dirname "$BOOT_HOME")"
+
+    fetched=0
+    if [ "${QG_PREFER_TARBALL:-0}" != "1" ] && command -v git >/dev/null 2>&1; then
+        if [ -d "$BOOT_HOME/.git" ]; then
+            if git -C "$BOOT_HOME" fetch --depth 1 origin "$REF" >/dev/null 2>&1 && git -C "$BOOT_HOME" checkout -q FETCH_HEAD; then
+                fetched=1
+            fi
+        else
+            rm -rf "$BOOT_HOME"
+            if git clone --depth 1 --branch "$REF" "$REPO_URL" "$BOOT_HOME" >/dev/null 2>&1; then
+                fetched=1
+            fi
+        fi
+    fi
+    if [ "$fetched" != "1" ]; then
+        tmp="$(mktemp -d)"
+        if command -v curl >/dev/null 2>&1 && curl -fsSL "$TARBALL_URL" -o "$tmp/qg.tar.gz"; then
+            tar -xzf "$tmp/qg.tar.gz" -C "$tmp"
+            root="$(find "$tmp" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+            if [ -n "$root" ] && [ -f "$root/bin/qg.js" ]; then
+                rm -rf "$BOOT_HOME"
+                mv "$root" "$BOOT_HOME"
+                fetched=1
+            fi
+        fi
+        rm -rf "$tmp"
+    fi
+    if [ "$fetched" != "1" ] || [ ! -f "$BOOT_HOME/bin/qg.js" ]; then
+        echo "error: 无法从 GitHub 获取 quotaguard（检查网络 / QG_REPO_URL / QG_TARBALL_URL）" >&2
+        exit 1
+    fi
+    REPO_DIR="$BOOT_HOME"
+    export QG_BOOTSTRAPPED=1
+    exec bash "$BOOT_HOME/scripts/install.sh" "${ORIG_ARGS[@]}"
+fi
 
 if [ -z "$TARGETS" ]; then
     detected=""
