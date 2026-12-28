@@ -152,6 +152,7 @@ export default function (pi: ExtensionAPI) {
 	let ssoInFlight = false;
 	let pendingSsoKey: string | null = null;
 	let refreshGeneration = 0;
+	let lastModelKey: string | null = null;
 	let pendingRefresh: { ctx: ExtensionContext; force: boolean } | null = null;
 	const ssoAttempted = new Set<string>();
 
@@ -532,10 +533,6 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("turn_end", async (_event, ctx) => {
 		void refresh(ctx, false);
-	});
-
-	pi.on("agent_settled", async (_event, ctx) => {
-		void refresh(ctx, true);
 	});
 
 	pi.on("tool_execution_end", async (_event, ctx) => {
