@@ -7,7 +7,6 @@ import { PassThrough } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { main } from "../src/cli.js";
 import { installStatePath, NPM_INSTALL_SPEC, updateQuotaguard } from "../src/core/update.js";
-import { runPostinstall } from "../scripts/postinstall.js";
 
 const ROOT = path.resolve(new URL("..", import.meta.url).pathname);
 const INSTALL = path.join(ROOT, "scripts/install.sh");
@@ -166,39 +165,6 @@ test("qg update：既非 git 也非 npm 安装时报错并提示安装命令", (
   });
   assert.equal(code, 1);
   assert.match(io.text().stderr, /npm install -g github:vince6799\/quotaguard/);
-});
-
-test("npm postinstall：全局安装时复用 install.json 参数安装适配器", () => {
-  const sb = sandboxEnv();
-  const project = fs.mkdtempSync(path.join(os.tmpdir(), "qg-post-proj-"));
-  const r = spawnSync(INSTALL, ["--target", "claude", "--project", "--copy"], { cwd: project, env: sb.env, encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-
-  const statusline = path.join(project, ".claude/statusline.sh");
-  fs.writeFileSync(statusline, "stale content\n");
-
-  const res = runPostinstall({ ...sb.env, npm_config_global: "true", npm_config_prefix: path.join(sb.home, "prefix") }, ROOT);
-  assert.equal(res.ran, true);
-  assert.equal(res.status, 0);
-  const restored = fs.readFileSync(statusline, "utf8");
-  assert.match(restored, /quotaguard-statusline-direct/);
-  assert.doesNotMatch(restored, /stale content/);
-});
-
-test("npm postinstall：非全局安装跳过，且 QG_SKIP_POSTINSTALL 可强制跳过", () => {
-  const sb = sandboxEnv();
-  const env = { ...sb.env };
-  delete env.npm_config_global;
-  delete env.npm_config_prefix;
-  const skip = runPostinstall(env, ROOT);
-  assert.equal(skip.ran, false);
-  assert.equal(skip.reason, "not-global");
-  assert.ok(!fs.existsSync(installStatePath(env)));
-
-  const skipped = runPostinstall({ ...sb.env, npm_config_global: "true", QG_SKIP_POSTINSTALL: "1" }, ROOT);
-  assert.equal(skipped.ran, false);
-  assert.equal(skipped.reason, "skipped");
-  assert.ok(!fs.existsSync(installStatePath(sb.env)));
 });
 
 test("qg update：无安装记录时只更新代码并提示", async () => {

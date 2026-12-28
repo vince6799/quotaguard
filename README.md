@@ -32,8 +32,9 @@ curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/i
 git clone https://github.com/vince6799/quotaguard.git
 cd quotaguard && ./scripts/install.sh
 
-# 或通过 npm 从 GitHub 全局安装 qg CLI
+# 或通过 npm 从 GitHub 全局安装 qg CLI（仅 CLI；随后执行一次安装器安装适配器并写入安装记录）
 npm install -g github:vince6799/quotaguard
+bash "$(npm root -g)/quotaguard/scripts/install.sh"
 # 或直接运行（不安装）
 npx -y github:vince6799/quotaguard check
 ```
@@ -173,7 +174,8 @@ npm install -g github:vince6799/quotaguard
 ```
 
 - 安装时会把参数记录到 `~/.config/quotaguard/install.json`（targets/mode/scope/projectDir/binDir/withRules/mergeSettings），`qg update` 据此自动重新安装。
-- npm 全局安装带 `postinstall`：`npm install -g github:vince6799/quotaguard` 会自动执行 `scripts/install.sh`（已有安装记录时沿用其参数），效果与直接运行 `install.sh` 一致；设置 `QG_SKIP_POSTINSTALL=1` 可跳过。项目内 `npm install` 或作为依赖安装不会触发。
+- npm 全局安装（`npm install -g github:vince6799/quotaguard`）只安装 qg CLI；需执行一次 `bash "$(npm root -g)/quotaguard/scripts/install.sh"` 安装适配器并写入安装记录，之后 `qg update` 会自动通过 npm 更新并重装适配器。`qg update` 在 npm 全局安装且未找到安装记录时会提示重新运行安装命令。
+  （不在 package.json 里提供 `postinstall`：npm 10 安装 git 依赖时会先在临时 clone 里执行一次 npm 并触发全局重装，导致 `uv_cwd` 报错与安装失败。）
 - 适配器按 `--symlink` 安装时随仓库更新自动生效；`--copy` 模式由 `qg update`/重跑安装命令重新复制。
 - 状态栏包装脚本重复安装只更新，不会重复追加 QG 行；卸载 `./scripts/install.sh --uninstall` 会清理安装记录。
 
