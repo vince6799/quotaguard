@@ -1,0 +1,37 @@
+{
+  "name": "quotaguard",
+  "version": "0.1.0",
+  "description": "AI subscription quota guard (qg): multi-window quota monitoring with soft/hard handover gates for coding agents",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "qg": "./bin/qg.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "adapters",
+    "templates",
+    "scripts",
+    "docs"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vince6799/quotaguard.git"
+  },
+  "keywords": [
+    "quota",
+    "agent",
+    "claude-code",
+    "codex",
+    "pi",
+    "guardrail",
+    "volcengine"
+  ]
+}

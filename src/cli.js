@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+/**
+ * qg CLI: status | check | handover | providers | init-rules
+ *
+ * 统一退出码：0=ok，2=soft，3=hard，1=error。
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { EXIT_CODE, LEVEL } from "./core/schema.js";
+import { evaluate, formatDetails, formatLine } from "./core/policy.js";
+import { REPO_ROOT, TEMPLATES_DIR, writeHandover } from "./core/handover.js";
+import { getProvider, listProviders } from "./providers/interface.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+
+const HELP = `quotaguard (qg) v${PKG.version}
+
+用法:
+  qg status [--format line|details|json]   展示当前配额与判定（退出码恒为 0）
+  qg check [--format line|json]            取配额并判定；exit 0=ok / 2=soft / 3=hard / 1=error
+  qg handover [选项]                       生成/刷新 HANDOVER.md 骨架
+      --path <file>       目标文件（默认 <cwd>/docs/HANDOVER.md）
+      --stdout            只打印不写文件
+      --done <text> --next <text> --in-progress <text> --notes <text>
+  qg providers [--format line|json]        列出可用 Provider
+  qg init-rules [--dir <dir>] [--force]    写入 AGENT_RULES.md / HANDOVER.md 模板
+  qg --version | -v
+  qg --help | -h
+
+环境变量:
+  QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME
+  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_BUFFER（兼容 AFP_* 旧变量名）
+`;
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {};
+  const booleanFlags = new Set(["stdout", "force", "help", "version"]);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "-h") {
+      flags.help = true;
+    } else if (a === "-v") {
+      flags.version = true;
+    } else if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+      } else {
+        const key = a.slice(2);
+        if (booleanFlags.has(key)) {
+          flags[key] = true;
+        } else if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
+          flags[key] = argv[++i];
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else {
+      positional.push(a);
+    }
+  }
+  return { positional, flags };
+}
+
+function writeOut(out, text) {
+  out.write(text.endsWith("\n") ? text : `${text}\n`);
+}
+
+/**
+ * @param {string[]} argv
+ * @param {{stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream, cwd?: string, env?: Record<string,string|undefined>, query?: Function}} [io]
+ * @returns {Promise<number>} exit code
+ */
+export async function main(argv, io = {}) {
+  const stdout = io.stdout ?? process.stdout;
+  const stderr = io.stderr ?? process.stderr;
+  const cwd = io.cwd ?? process.cwd();
+  const env = io.env ?? process.env;
+  const { positional, flags } = parseArgs(argv);
+  const cmd = positional[0] ?? "status";
+
+  if (flags.help) {
+    writeOut(stdout, HELP);
+    return EXIT_CODE.OK;
+  }
+  if (flags.version) {
+    writeOut(stdout, PKG.version);
+    return EXIT_CODE.OK;
+  }
+
+  const runQuery = async () => {
+    if (io.query) return io.query({ env });
+    const provider = getProvider(env.QG_PROVIDER ?? env.AFP_PROVIDER);
+    return provider.query({ env });
+  };
+
+  switch (cmd) {
+    case "providers": {
+      const list = listProviders();
+      if (flags.format === "json") writeOut(stdout, JSON.stringify(list, null, 2));
+      else for (const p of list) writeOut(stdout, `${p.id}\t${p.label}`);
+      return EXIT_CODE.OK;
+    }
+
+    case "init-rules": {
+      const dir = path.resolve(cwd, typeof flags.dir === "string" ? flags.dir : ".");
+      const docsDir = path.join(dir, "docs");
+      fs.mkdirSync(docsDir, { recursive: true });
+      const pairs = [
+        ["AGENT_RULES.md", "AGENT_RULES.md"],
+        ["HANDOVER.md", "HANDOVER.md"],
+      ];
+      for (const [tpl, dest] of pairs) {
+        const src = path.join(TEMPLATES_DIR, tpl);
+        const target = path.join(docsDir, dest);
+        if (!fs.existsSync(src)) {
+          writeOut(stderr, `error: missing template ${src}`);
+          return EXIT_CODE.ERROR;
+        }
+        if (fs.existsSync(target) && !flags.force) {
+          writeOut(stdout, `skip (exists): ${target}`);
+          continue;
+        }
+        fs.copyFileSync(src, target);
+        writeOut(stdout, `wrote: ${target}`);
+      }
+      return EXIT_CODE.OK;
+    }
+
+    case "handover": {
+      let snapshot = null;
+      let policy;
+      try {
+        snapshot = await runQuery();
+        policy = evaluate(snapshot, { env });
+      } catch (e) {
+        writeOut(stderr, `warning: quota query failed: ${e?.message ?? e}`);
+        policy = { level: "unknown", reasons: [], exitCode: EXIT_CODE.ERROR };
+      }
+      const output = writeHandover({
+        file: typeof flags.path === "string" ? path.resolve(cwd, flags.path) : undefined,
+        cwd,
+        snapshot,
+        policy,
+        done: typeof flags.done === "string" ? flags.done : undefined,
+        next: typeof flags.next === "string" ? flags.next : undefined,
+        inProgress: typeof flags["in-progress"] === "string" ? flags["in-progress"] : undefined,
+        notes: typeof flags.notes === "string" ? flags.notes : undefined,
+        force: Boolean(flags.force),
+        stdout: Boolean(flags.stdout),
+      });
+      if (flags.stdout) writeOut(stdout, output);
+      else writeOut(stdout, `wrote: ${path.resolve(cwd, typeof flags.path === "string" ? flags.path : "docs/HANDOVER.md")}`);
+      return EXIT_CODE.OK;
+    }
+
+    case "status":
+    case "check": {
+      const isCheck = cmd === "check";
+      const format = flags.format ?? (isCheck ? "line" : "details");
+      let snapshot;
+      try {
+        snapshot = await runQuery();
+      } catch (e) {
+        if (isCheck) writeOut(stderr, `QG query failed: ${e?.message ?? e}`);
+        else writeOut(stdout, "QG ?");
+        return isCheck ? EXIT_CODE.ERROR : EXIT_CODE.OK;
+      }
+      const policy = evaluate(snapshot, { env });
+      if (format === "json") {
+        writeOut(stdout, JSON.stringify({ snapshot, policy }, null, 2));
+      } else if (format === "line") {
+        writeOut(stdout, formatLine(snapshot, policy));
+      } else {
+        writeOut(stdout, formatDetails(snapshot, policy).join("\n"));
+      }
+      return isCheck ? policy.exitCode : EXIT_CODE.OK;
+    }
+
+    default:
+      writeOut(stderr, `unknown command: ${cmd}\n\n${HELP}`);
+      return EXIT_CODE.ERROR;
+  }
+}
+
+export { LEVEL };
