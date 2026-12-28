@@ -12,6 +12,19 @@ AI 订阅配额守卫（Quota Guard）：统一查看 Agent Plan 等订阅的多
 
 详细设计与分阶段计划见 `docs/PLAN.md`。
 
+
+## Provider 路线图
+
+当前内置：`volcengine-agent-plan`（别名 `volcengine`）。计划在同一个 `QuotaSnapshot` / 策略引擎 / 适配器上继续支持：
+
+| 计划 Provider | 订阅 | 窗口 | 候选数据源 |
+| :--- | :--- | :--- | :--- |
+| `claude-subscription` | Claude Code Pro / Max（Anthropic） | 5h + weekly | Claude Code 本地用量/限流元数据，或认证后的账号用量接口 |
+| `codex-subscription` | OpenAI Codex（ChatGPT Plus / Pro） | 5h + weekly | Codex 本地会话 rate_limits 快照，或账号用量接口 |
+| `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | Gemini CLI / Code Assist 的配额窗口（映射到 5h/weekly/monthly） | Gemini CLI / Code Assist 认证 + 配额接口 |
+
+Provider 通过 `registerProvider()` 插拔（`{ id, label, query({ env, profile }) -> QuotaSnapshot }`）。契约、认证/模型上下文规则与实现清单见 [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md)。
+
 ## 快速开始
 
 ### 方式一：从 GitHub 直接安装（curl bootstrap，无需先 clone）

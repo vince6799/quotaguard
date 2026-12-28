@@ -11,6 +11,18 @@ AI subscription quota guard: one place to monitor multi-window quota (5h / weekl
 
 See `docs/PLAN.md` for the detailed design and phased plan.
 
+## Provider roadmap
+
+Currently built in: `volcengine-agent-plan` (aliases `volcengine`). Future providers planned for the same `QuotaSnapshot` / policy engine / adapters:
+
+| Planned provider | Subscription | Windows | Data source (candidate) |
+| :--- | :--- | :--- | :--- |
+| `claude-subscription` | Claude Code Pro / Max (Anthropic) | 5h + weekly | Claude Code local usage/rate-limit metadata or authenticated account usage endpoint |
+| `codex-subscription` | OpenAI Codex (ChatGPT Plus / Pro) | 5h + weekly | Codex local session rate-limit snapshots or account usage endpoint |
+| `google-ai-subscription` | Google AI Pro / Ultra / Gemini Code Assist | quota windows from Gemini CLI / Code Assist (mapped to 5h/weekly/monthly) | Gemini CLI / Code Assist auth + quota endpoint |
+
+Providers are pluggable via `registerProvider()` (`{ id, label, query({ env, profile }) -> QuotaSnapshot }`). See [`docs/PROVIDERS.md`](https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md) for the contract, auth/model-context rules and implementation checklist.
+
 ## Quick start
 
 ### Option 1: install directly from GitHub (curl bootstrap, no clone needed)
