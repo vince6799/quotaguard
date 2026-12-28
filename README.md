@@ -177,6 +177,36 @@ npm install -g github:vince6799/quotaguard
 - 适配器按 `--symlink` 安装时随仓库更新自动生效；`--copy` 模式由 `qg update`/重跑安装命令重新复制。
 - 状态栏包装脚本重复安装只更新，不会重复追加 QG 行；卸载 `./scripts/install.sh --uninstall` 会清理安装记录。
 
+## 卸载
+
+分两步执行（卸载适配器 + 卸载 CLI 包）：
+
+```bash
+# 1. 卸载适配器：删除 pi/claude/codex 适配器、恢复 Claude 原有 statusLine、
+#    移除 QG hook、清理 ~/.config/quotaguard/install.json 与托管的 ~/.local/bin/qg 符号链接
+./scripts/install.sh --uninstall
+
+# 全局安装（curl bootstrap / npm 全局包）可直接用仓库内脚本路径：
+bash ~/.local/share/quotaguard/scripts/install.sh --uninstall             # curl bootstrap 安装
+bash "$(npm root -g)/quotaguard/scripts/install.sh" --uninstall           # npm 全局安装
+
+# 明确指定目标（默认自动探测 pi/claude/codex）：
+./scripts/install.sh --uninstall --target pi,claude,codex
+
+# 若当初是项目级安装，请在对应项目目录执行并加 --project：
+./scripts/install.sh --uninstall --project --target pi,claude,codex
+
+# 2. 卸载 CLI：
+npm uninstall -g quotaguard                  # npm 全局安装
+# 或（curl bootstrap / 手动 clone）：删除对应仓库目录与 ~/.local/bin/qg
+rm -rf ~/.local/share/quotaguard            # curl bootstrap 默认目录
+```
+
+- 可选清理：`rm -rf ~/.config/quotaguard`（配置/阈值/安装记录）、`~/.claude/settings.json.bak` 备份文件。
+- Claude Code 卸载后自动恢复原有 `statusLine`（来自 `quotaguard-statusline.orig`），其他 hooks 保留。
+- Pi 中执行 `/reload` 使扩展卸载生效。
+- 只卸载 CLI 保留适配器：跳过第 2 步（注意适配器会因缺少 `qg` 而查询失败）；只卸载适配器保留 CLI：只做第 1 步。
+
 ## 状态栏共存说明
 
 - **Claude Code**：安装（`--merge-settings`）不会覆盖你已有的 `statusLine`。
