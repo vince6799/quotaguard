@@ -320,20 +320,38 @@ export default function (pi: ExtensionAPI) {
 					"1. Open the SSO URL in browser automatically (fallback to manual copy if it fails)",
 					"2. Show the SSO URL for manual/copy open (current mode)",
 				];
+				const promptTitle = `quotaguard: SSO authentication needed for ${providerLabel}. How do you want to open the SSO link?`;
+				let selected: any;
 				if (ctx.hasUI && typeof (ctx.ui as any).select === "function") {
-					openMode = false;
 					try {
-						const selected = await (ctx.ui as any).select(
-							`quotaguard: SSO authentication needed for ${providerLabel}. How do you want to open the SSO link?`,
-							ssoOptions,
-						);
-						if (selected !== undefined && selected !== null) openMode = String(selected).trim().startsWith("1");
+						// Give any just-closed model picker overlay time to release focus before opening the selector.
+						await new Promise((r) => setTimeout(r, 50));
+						selected = await (ctx.ui as any).select(promptTitle, ssoOptions);
 					} catch {
-						openMode = false;
+						selected = undefined;
+					}
+				}
+				if (selected === undefined || selected === null) {
+					// Fallback: some hosts cannot present/confirm the selector; ask by typing 1 or 2 instead.
+					const inputFn = (ctx.ui as any)?.input;
+					if (ctx.hasUI && typeof inputFn === "function") {
+						try {
+							const typed = await inputFn.call(
+								ctx.ui,
+								`${promptTitle}\n1) Auto-open SSO URL in browser (fallback to manual copy)\n2) Manual copy/show link\nType 1 or 2 (default 2):`,
+								"2",
+							);
+							const v = String(typed ?? "").trim().toLowerCase();
+							openMode = v === "1" || v === "auto" || v === "open";
+						} catch {
+							openMode = false;
+						}
+					} else {
+						// non-interactive fallback (legacy QG_SSO_OPEN=auto opt-in; default manual copy)
+						openMode = shouldAutoOpenSso();
 					}
 				} else {
-					// non-interactive fallback (legacy QG_SSO_OPEN=auto opt-in; default manual copy)
-					openMode = shouldAutoOpenSso();
+					openMode = String(selected).trim().startsWith("1");
 				}
 			}
 			let opened = false;
