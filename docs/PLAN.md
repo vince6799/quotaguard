@@ -1,0 +1,155 @@
+# quotaguard 开发计划
+
+> **仓库**：<https://github.com/vince6799/quotaguard>（public，默认分支 `main`，SSH：`git@github.com:vince6799/quotaguard.git`）
+>
+> **目标**：将 `passwdCask` 中已验证的 Volcengine Agent Plan（AFP）双窗口配额监控、软/硬阈值交接（soft/hard handover）与开发流程约束机制，抽离为独立、跨 Agent（Claude Code / Codex / Pi）的开源扩展。当前仅支持 **Volcengine Agent Plan**，架构预留扩展至其他 AI 订阅（如 Claude Pro/Max、ChatGPT Plus/Pro、Cursor 等）。
+
+---
+
+## 〇、 仓库状态与验证记录
+
+| 检查项 | 结果 |
+| :--- | :--- |
+| 远端仓库 `vince6799/quotaguard` | 已存在，`private: false`，`default_branch: main` |
+| 远端当前内容 | 空仓库（`size: 0`，无 refs；`git ls-remote` 无输出） |
+| 本地工作目录 `/Users/vince_ding/project/vince/quotaguard` | 仅有 `docs/PLAN.md`，**尚未** `git init`、未配置 `origin` |
+| 源仓库 `passwdCask` 既有实现 | `scripts/afp.sh`、`scripts/pi/afp-status.ts`、`docs/AGENT_RULES.md` 均存在，阈值/退出码/`arkcli usage plan --product agent-plan --format json` 与本计划一致 |
+
+**Phase 0：仓库初始化（预计 5 分钟，开发前置）**
+- `git init -b main` + `git remote add origin git@github.com:vince6799/quotaguard.git`。
+- 写入 `.gitignore`（`node_modules/`、`dist/`、`*.log`）、`LICENSE`（建议 MIT，与公开开源扩展定位一致）、基础 `README.md`。
+- 首次提交：`docs/PLAN.md`、`.gitignore`、`LICENSE`、`README.md`，`git push -u origin main`。
+- 后续微任务沿用 `passwdCask/docs/AGENT_RULES.md` 的提交约定（每微任务干净可提交并勾选 `TASKS.md`）。
+
+---
+
+## 一、 扩展命名建议
+
+命名原则：**去厂商化**（避免 `afp` / `ark`），同时体现 **配额/预算** 与 **开发节奏/护栏（Pacing / Guard / Gate）** 两个核心职责。
+
+| 类别 | 推荐名称 | 缩写/CLI | 特点与寓意 |
+| :--- | :--- | :--- | :--- |
+| **护栏/门禁感（最推荐）** | **quotaguard** | `qg` | 直观表达“配额守卫”，既看用量又做 soft/hard 停工拦截，CLI 敲起来顺手。 |
+| **节奏/配速感** | **tokenpace** | `tp` | 强调在 5h/weekly 窗口内控制开发节奏（pacing），风格偏工程化、克制。 |
+| **门闩/交接感** | **agent-gate** | `ag` | 突出“微任务准入门禁”和“交接闸门”的概念，与 `AGENT_RULES` 契合度高。 |
+| **极简中性** | **subquota** | `sq` | 明确针对 AI Subscription Quota（订阅制配额），与按量计费 API 区分开。 |
+
+- **默认选型**：仓库名 `quotaguard`，全局 CLI 命令 `qg`，状态栏前缀 `QG 5h 24% · wk 91% [soft]`。
+
+---
+
+## 二、 架构设计：核心与适配层解耦
+
+采用 **“核心 CLI + 规则引擎 + 薄宿主适配器”** 的三层结构，避免为不同 Agent 重复编写查询和阈值判定代码。
+
+### 1. Core 层（`quotaguard` 核心 CLI / 库）
+- **Provider 接口**：统一输出标准化的多窗口结构（如 `5h`、`weekly`、`monthly`，含 `used`、`total`、`percent`、`reset_at`）。
+  - 首个实现：`volcengine-agent-plan`（封装 `arkcli usage plan --product agent-plan --format json`，保留 `ARKCLI_NO_UPDATE_NOTIFIER=1`、`ARKCLI_CALLER_TYPE=ai_agent`、`ARKCLI_CALLER_NAME`、`ARKCLI_SKILL_NAME=arkcli-usage` 等归因环境变量）。
+- **Policy 引擎**：
+  - 默认阈值：5h 窗口 `soft=75` / `hard=85`，weekly 窗口 `soft=88` / `hard=95`。
+  - 支持环境变量覆盖（`QG_SOFT` / `QG_HARD` / `QG_WEEKLY_SOFT` / `QG_WEEKLY_HARD`，兼容旧的 `AFP_*` 变量名）。
+  - **自适应护栏**：当前 5h 百分比 + 预估微任务消耗缓冲（默认 `8%`）≥ hard 时，直接判定为 `soft`，禁止开启新微任务。
+  - **统一退出码**：`0 = ok`、`2 = soft`、`3 = hard`、`1 = error`。
+- **Handover 模板生成器**：提供命令自动生成/刷新 `HANDOVER.md` 骨架，避免每次由模型手写导致格式漂移。
+
+### 2. Adapter 层（各 Agent 薄封装）
+- **Pi Extension**：通过 `pi.exec` 调用 `quotaguard` 核心，在 footer 渲染状态（颜色区分 `accent` / `warning` / `error`），注册 `/qg` 命令强制刷新并展示明细。
+- **Claude Code**：
+  - **Statusline 脚本**：单行展示实时配额，查询失败时降级显示 `QG ?`。
+  - **Hooks**（如 `UserPromptSubmit` / `Stop`）：触发 `soft`/`hard` 时向模型注入警告或阻断新任务。
+  - **Rules 片段**：供 `CLAUDE.md` 引用的开发约束规范。
+- **Codex**：
+  - `AGENTS.md` 规则片段 + Hook/CLI 包装脚本，在会话启动与微任务收尾时强制执行 `qg check`。
+
+### 3. Install 层（统一安装脚本 `scripts/install.sh`）
+- 自动检测本地已安装的 Agent。
+- 支持按需安装（`--target pi,claude,codex`）、软链接开发模式（`--symlink`）、作用域切换（`--project` / `--global`）、规则模板注入（`--with-rules`）与一键卸载（`--uninstall`）。
+
+---
+
+## 三、 推荐目录结构
+
+```text
+quotaguard/
+├── package.json                  # TypeScript (Node 20+) 或单一零依赖脚本构建
+├── src/
+│   ├── cli.ts                    # 统一 CLI: qg status | check | handover | providers | init-rules
+│   ├── core/
+│   │   ├── schema.ts             # 统一配额数据结构 (QuotaSnapshot, Period, PolicyResult)
+│   │   ├── policy.ts             # 阈值判定、自适应护栏、exit code 逻辑
+│   │   └── handover.ts           # HANDOVER.md 模板与状态摘要生成
+│   └── providers/
+│       ├── interface.ts          # QuotaProvider 接口定义
+│       └── volcengine.ts         # 迁自 afp.sh / afp-status.ts 的 arkcli 实现
+├── adapters/
+│   ├── pi/
+│   │   └── quotaguard.ts         # Pi footer 扩展（仅做 UI 渲染与事件节流）
+│   ├── claude/
+│   │   ├── statusline.sh         # Claude Code 状态栏脚本
+│   │   ├── hooks/                # 准入/收尾 Hook 脚本
+│   │   └── rules-snippet.md      # 供 CLAUDE.md 引用的开发规范片段
+│   └── codex/
+│       └── agents-snippet.md     # 供 AGENTS.md 引用的开发规范片段
+├── templates/
+│   ├── AGENT_RULES.md            # 通用化后的开发协作规则模板
+│   └── HANDOVER.md               # 交接文档模板
+├── scripts/
+│   └── install.sh                # 统一跨 Agent 安装/卸载脚本
+└── test/                         # mock JSON 与 policy 单元测试
+```
+
+---
+
+## 四、 分阶段开发计划
+
+### Phase 1：抽离 Core 与 Volcengine Provider（MVP，预计 2–3 小时）
+- **目标**：统一 `scripts/afp.sh` 与 `scripts/pi/afp-status.ts` 的解析和阈值判定逻辑，消除 Shell (`jq`) 和 TS 两处维护不一致的问题。
+- **微任务清单**：
+  1. **T1.1**：定义 `QuotaSnapshot`、`Period`、`PolicyResult` 类型与 `QuotaProvider` 接口。
+  2. **T1.2**：实现 `providers/volcengine.ts`（含 `ARKCLI_ENV` 归因前缀、二进制路径自动解析与 15s 超时控制）。
+  3. **T1.3**：实现 `core/policy.ts`（支持 `QG_*` 及旧 `AFP_*` 环境变量覆盖、自适应护栏 `+8%` 缓冲及 `0/1/2/3` 退出码）。
+  4. **T1.4**：实现 `qg check --format json|line` 与 `qg init-rules`（写入通用 `AGENT_RULES.md` / `HANDOVER.md` 模板）。
+- **验收标准**：使用 mock JSON 跑通单元测试（覆盖 `ok` / `soft` / `hard` / 解析失败 / 缺失 `weekly` 字段）。
+
+### Phase 2：Pi 适配器迁移（预计 1 小时）
+- **目标**：将现有 `afp-status.ts` 改造为调用 Core 的薄适配器，保持使用体验不变。
+- **微任务清单**：
+  1. **T2.1**：实现 `adapters/pi/quotaguard.ts`，保留 `session_start`、`turn_end`、`agent_settled`、`tool_execution_end`（8s 节流）及 60s 定时器刷新逻辑。
+  2. **T2.2**：注册 `/qg` 命令强制刷新并展示明细，footer 颜色严格按 `accent` / `warning` / `error` 区分。
+- **验收标准**：在 Pi 中执行 `/reload` 后状态栏正常刷新，无额外模型 token 消耗。
+
+### Phase 3：Claude Code 与 Codex 适配（预计 2 小时）
+- **目标**：让 Claude Code 和 Codex 也能无感查看配额并在触发阈值时收到强约束。
+- **微任务清单**：
+  1. **T3.1**：编写 `adapters/claude/statusline.sh`（调用 `qg check --format line` 输出单行，失败时优雅降级为 `QG ?`）。
+  2. **T3.2**：编写 Claude Code Hook 脚本，在 `hard` 时返回阻断/警告上下文，提示 Agent 立即执行 handover 并停止开新任务。
+  3. **T3.3**：编写 `adapters/claude/rules-snippet.md` 和 `adapters/codex/agents-snippet.md`，浓缩微任务切分、验收命令、git 恢复与交接规则。
+- **验收标准**：在测试目录模拟 `soft` / `hard` 环境变量，验证 Hook 与状态栏输出符合预期。
+
+### Phase 4：统一跨 Agent 安装脚本 `scripts/install.sh`（预计 1–1.5 小时）
+- **目标**：一条命令完成核心 CLI、各 Agent 扩展及可选规则模板的安装/更新/卸载。
+- **命令交互设计**：
+  ```bash
+  # 自动检测已安装的 Agent 并安装（默认 copy 模式、global 作用域）
+  ./scripts/install.sh
+
+  # 指定目标 Agent，使用软链接方便随 git pull 自动更新
+  ./scripts/install.sh --target pi,claude --symlink
+
+  # 项目级安装（安装到当前仓库的 .pi/extensions、.claude/ 等）
+  ./scripts/install.sh --project
+
+  # 同时引导注入开发规则模板到当前仓库
+  ./scripts/install.sh --project --with-rules
+
+  # 卸载
+  ./scripts/install.sh --uninstall --target pi,claude
+  ```
+- **关键工程细节**：
+  - **环境检查**：只警告不中断（检测 `arkcli`、Node 版本等）。
+  - **幂等性**：重复执行覆盖或更新软链接，不破坏用户原有的 `~/.claude/settings.json`（如需自动合并配置，先生成 `.bak` 备份，或打印可粘贴的 JSON 片段）。
+  - **装后指引**：末尾输出各 Agent 的下一步操作（如 Pi 执行 `/reload`、Claude Code 重启会话）。
+
+### Phase 5：预留多订阅扩展能力（后续演进）
+- **Provider 注册表**：支持通过 `~/.config/quotaguard/config.json` 切换 `provider: "volcengine" | "anthropic" | "openai"` 或同时展示多个订阅。
+- **降级与缓存**：为网络抖动/API 限流增加本地短缓存（如 30s TTL），避免多个 Agent 窗口同时打开时重复请求上游接口。
