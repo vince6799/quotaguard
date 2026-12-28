@@ -27,7 +27,13 @@
 #   --help
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_SOURCE="${BASH_SOURCE[0]:-}"
+if [ -n "$SCRIPT_SOURCE" ] && [ -f "$SCRIPT_SOURCE" ]; then
+    SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)"
+else
+    # 管道方式运行（curl | bash）时无脚本路径
+    SCRIPT_DIR="$PWD"
+fi
 ORIG_ARGS=("$@")
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -40,7 +46,34 @@ MERGE_SETTINGS=0
 BIN_DIR="${QG_BIN_DIR:-$HOME/.local/bin}"
 
 usage() {
-    sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    cat <<'USAGE'
+quotaguard 统一跨 Agent 安装 / 卸载脚本。
+
+用法:
+  ./scripts/install.sh                          # 自动检测已安装 Agent 并安装（copy、global）
+  ./scripts/install.sh --target pi,claude --symlink
+  ./scripts/install.sh --project                # 安装到当前仓库 .pi/.claude/.codex
+  ./scripts/install.sh --project --with-rules   # 同时注入 AGENT_RULES.md / HANDOVER.md 模板与规则片段
+  ./scripts/install.sh --uninstall --target pi,claude
+
+直接从 GitHub 安装（无需先 clone；自动把仓库拉取到 ${QG_HOME:-~/.local/share/quotaguard} 后执行）:
+  curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
+  curl -fsSL .../scripts/install.sh | bash -s -- --target pi,claude --symlink
+  QG_REF=main QG_HOME=~/.local/share/quotaguard 可覆盖分支/目录；
+  QG_REPO_URL=<git-url> / QG_TARBALL_URL=<tar.gz-url> / QG_PREFER_TARBALL=1 可用于镜像或离线包。
+
+选项:
+  --target <list>     目标 Agent，逗号分隔：pi,claude,codex（可重复指定）
+  --symlink          软链接模式（随 git pull 自动更新）；默认 copy
+  --copy             复制模式（默认）
+  --project          项目级安装（当前目录）
+  --global           全局安装（默认）
+  --with-rules       注入 docs/AGENT_RULES.md、docs/HANDOVER.md 与 CLAUDE.md/AGENTS.md 规则片段
+  --merge-settings   自动合并 Claude Code settings.json（先备份 .bak；默认只打印片段）
+  --bin-dir <dir>    qg CLI 安装目录（默认 ~/.local/bin）
+  --uninstall        卸载已安装文件
+  --help
+USAGE
 }
 
 while [ $# -gt 0 ]; do
@@ -103,7 +136,7 @@ if [ ! -f "$REPO_DIR/bin/qg.js" ]; then
     fi
     REPO_DIR="$BOOT_HOME"
     export QG_BOOTSTRAPPED=1
-    exec bash "$BOOT_HOME/scripts/install.sh" "${ORIG_ARGS[@]}"
+    exec bash "$BOOT_HOME/scripts/install.sh" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 fi
 
 if [ -z "$TARGETS" ]; then
