@@ -205,6 +205,7 @@ qg thresholds reset mo                         # 仅删除某个窗口的 thresh
   - footer 状态键 `qg`：`QG 5h X% (used/total) · wk Y% [soft|hard]`，只展示有限制的窗口；无配额限制时清除显示
   - 刷新时机：`session_start`、`turn_end`、`agent_settled`、`tool_execution_end`（8s 节流）、每 60s，以及 `model_select`（先清旧显示再按新模型刷新）
   - 通过 `qg check --format json` 取数，并把当前 `ctx.model.provider/id` 与 `modelRegistry.getProviderAuth()` 解析出的 `auth.apiKey`/`auth.baseUrl` 以 `QG_MODEL_*` 传给 qg；切换模型/Provider 时若正在查询会排队并用新模型重新查询（丢弃旧结果）
+  - **注意**：Pi 的 `pi.exec` 不支持 `env` 选项（子进程只继承宿主 `process.env`），适配器用 `env KEY=VALUE ... <cmd>` 包装命令注入 `QG_MODEL_*` / `QG_CALLER_NAME` / `ARKCLI_NO_UPDATE_NOTIFIER`；直接修改 `pi.exec` 的 `options.env` 不会生效
   - 切换模型/Provider 时主动检查该 provider 是否解析到 API Key：无认证或 qg 报“未匹配到任何 arkcli profile”/“无法解析实际模型 Provider”/arkcli 未登录（`NotLogin`/`arkcli auth login`/`未登录`）时，默认自动启动火山 SSO 两段式登录：`arkcli auth login volc-sso --no-browser` 获取 URL，通过 widget + notify 直接给出认证链接（状态栏显示 `QG 需 SSO 认证（见链接）`），然后在 pi TUI 输入框粘贴 base64 授权码，再执行 `arkcli auth login --no-browser --code <code>`；设置 `QG_AUTO_SSO=0` 可关闭；切换模型/Provider 时重置尝试记录并重新触发（SSO 进行中切换时排队，完成后按最新 provider 重新触发）
   - 查询失败显示 `QG ? (query failed)`；安装后需在 pi 中执行 `/reload`
 - **Claude Code**：`~/.claude/statusline.sh` + `~/.claude/hooks/qg-gate.cjs`（项目级为 `$PWD/.claude/...`）
