@@ -308,8 +308,26 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
+			// Ask at auth time how to open the SSO link (auto-open browser vs copy/show link).
+			let openMode = shouldAutoOpenSso();
+			const ssoOptions = [
+				"1. Open the SSO URL in browser automatically",
+				"2. Show the SSO URL for manual/copy open (current mode)",
+			];
+			if (ctx.hasUI && typeof (ctx.ui as any).select === "function") {
+				try {
+					const selected = await (ctx.ui as any).select(
+						`quotaguard: SSO authentication needed for ${providerLabel}. How do you want to open the SSO link?`,
+						ssoOptions,
+					);
+					if (selected === undefined || selected === null) openMode = false;
+					else openMode = String(selected).trim().startsWith("1");
+				} catch {
+					/* fall back to env/default mode */
+				}
+			}
 			let opened = false;
-			if (shouldAutoOpenSso()) {
+			if (openMode) {
 				opened = await openSsoUrl(url);
 				if (ctx.hasUI) {
 					ctx.ui.notify(
@@ -325,7 +343,7 @@ export default function (pi: ExtensionAPI) {
 				`Target: provider "${providerName}"${modelId ? ` · model "${modelId}"` : ""}`,
 				opened
 					? "Browser opened automatically; if it did not open, use this URL:"
-					: "1) Open the following URL in any browser to complete SSO (or set QG_SSO_OPEN=auto to open automatically):",
+					: "1) Open the following URL in any browser to complete SSO (copy the link if needed):",
 				url,
 				"2) Copy the base64 authorization code shown on the page and paste it into the next input prompt.",
 			];
