@@ -35,7 +35,7 @@ const HELP = `quotaguard (qg) v${PKG.version}
 
 环境变量:
   QG_PROVIDER / QG_ARKCLI_BIN / QG_CALLER_NAME / QG_CACHE_TTL / QG_CONFIG
-  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_MONTHLY_SOFT QG_MONTHLY_HARD QG_BUFFER
+  QG_SOFT QG_HARD QG_WEEKLY_SOFT QG_WEEKLY_HARD QG_MONTHLY_SOFT QG_MONTHLY_HARD（别名 QG_MONTH_SOFT/QG_MONTH_HARD） QG_BUFFER
   （兼容 AFP_* 旧变量名；阈值 0 表示不限制）
   配置文件：~/.config/quotaguard/config.json
     {"provider":"volcengine","cacheTtlSeconds":30,"thresholds":{"fiveHour":{"soft":75,"hard":85},"weekly":{"soft":88,"hard":95},"monthly":{"soft":0,"hard":0}}}

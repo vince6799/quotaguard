@@ -30,12 +30,12 @@
   ```
   必须带 `arkcli` 归因前缀；只读查询，不需要二次确认。
 - **阈值（默认；每个窗口可单独配置，值为 `0` 表示不限制）：**
-  - 5h：`QG_SOFT/QG_HARD`（默认 75/85），weekly：`QG_WEEKLY_SOFT/QG_WEEKLY_HARD`（默认 88/95），monthly：`QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（默认 0/0 不限制）；兼容 `AFP_*`
+  - 5h：`QG_SOFT/QG_HARD`（默认 75/85），weekly：`QG_WEEKLY_SOFT/QG_WEEKLY_HARD`（默认 88/95），monthly：`QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（别名 `QG_MONTH_SOFT/QG_MONTH_HARD`；默认 0/0 不限制）；兼容 `AFP_*`
   - 只有存在且配置了非 0 阈值的窗口才参与判定与展示；全部为 0 或无配额限制时不显示状态（`qg check` exit 0）
-  | 级别 | 5h 窗口 | weekly 窗口 | 动作 |
-  |---|---|---|---|
-  | soft | ≥ 75% | ≥ 88% | 把**当前**微任务做完到干净可提交状态（commit+push+勾选 TASKS），**不再开新微任务**；刷新 HANDOVER；结束本轮回复（视为准停工） |
-  | hard | ≥ 85% | ≥ 95% | **立即停止**：不开始/不继续新工作；写 HANDOVER → commit+push → 结束本轮回复 |
+  | 级别 | 5h 窗口 | weekly 窗口 | monthly 窗口 | 动作 |
+  |---|---|---|---|---|
+  | soft | ≥ 75% | ≥ 88% | 不限制（0，可配置） | 把**当前**微任务做完到干净可提交状态（commit+push+勾选 TASKS），**不再开新微任务**；刷新 HANDOVER；结束本轮回复（视为准停工） |
+  | hard | ≥ 85% | ≥ 95% | 不限制（0，可配置） | **立即停止**：不开始/不继续新工作；写 HANDOVER → commit+push → 结束本轮回复 |
   说明：75%→85% 之间的 10% 是收尾缓冲（写交接、跑最终验收、push 都要花配额）；weekly 软/硬阈值同理。
 - **自适应护栏**：开始任一微任务前，若「当前 5h percent + `QG_BUFFER`（默认 8）」≥ hard 阈值，则视为 soft：不开这个微任务，直接收尾并写 HANDOVER。（粗估单微任务消耗 = 5–8 个百分点；每次会话的实际消耗写进 HANDOVER 备查。）
 - **查询时机**：

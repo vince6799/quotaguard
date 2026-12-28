@@ -181,4 +181,12 @@ test("monthly 窗口默认不限制；配置阈值后参与判定与展示", () 
   const onlyHard = evaluate(snapshot, { env: { QG_MONTHLY_SOFT: "0", QG_MONTHLY_HARD: "97" } });
   assert.deepEqual(onlyHard.activeWindows, ["fiveHour", "weekly", "monthly"]);
   assert.equal(onlyHard.level, "ok");
+
+  // month 别名 env / 配置文件键名
+  const aliasEnv = evaluate(snapshot, { env: { QG_MONTH_SOFT: "90", QG_MONTH_HARD: "95" } });
+  assert.equal(aliasEnv.level, "hard");
+  assert.ok(aliasEnv.reasons.includes("monthly>=hard"));
+  const aliasCfg = evaluate(snapshot, { env: {}, config: { thresholds: { month: { soft: 0, hard: 95 } } } });
+  assert.equal(aliasCfg.level, "hard");
+  assert.ok(aliasCfg.reasons.includes("monthly>=hard"));
 });

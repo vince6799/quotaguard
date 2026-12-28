@@ -46,8 +46,8 @@ export const WINDOWS = Object.freeze([
     periodKey: "monthly",
     short: "mo",
     long: "monthly",
-    softEnv: ["QG_MONTHLY_SOFT", "AFP_MONTHLY_SOFT"],
-    hardEnv: ["QG_MONTHLY_HARD", "AFP_MONTHLY_HARD"],
+    softEnv: ["QG_MONTHLY_SOFT", "QG_MONTH_SOFT", "AFP_MONTHLY_SOFT", "AFP_MONTH_SOFT"],
+    hardEnv: ["QG_MONTHLY_HARD", "QG_MONTH_HARD", "AFP_MONTHLY_HARD", "AFP_MONTH_HARD"],
     reasonPrefix: "monthly",
   },
 ]);
@@ -65,11 +65,13 @@ function readNum(env, names, fallback) {
 }
 
 function readConfigNum(config, key, level) {
-  const v = config?.[key]?.[level];
-  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
-  if (typeof v === "string" && v !== "") {
-    const n = Number(v);
-    if (Number.isFinite(n) && n >= 0) return n;
+  for (const name of key === "monthly" ? ["monthly", "month"] : [key]) {
+    const v = config?.[name]?.[level];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+    if (typeof v === "string" && v !== "") {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) return n;
+    }
   }
   return undefined;
 }

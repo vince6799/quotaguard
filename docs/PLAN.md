@@ -181,3 +181,9 @@ quotaguard/
   env：`QG_SOFT/QG_HARD`、`QG_WEEKLY_SOFT/QG_WEEKLY_HARD`、`QG_MONTHLY_SOFT/QG_MONTHLY_HARD`（兼容 `AFP_*`），也可写入 `config.json` 的 `thresholds`（env 优先）。monthly 默认 `0/0`。
 - **无配额环境不显示**：Volcengine Provider 对合法 JSON 但无 agent-plan personal 项返回空快照（不再视为解析错误）；`qg check --format line` 无输出且 exit 0；Pi 扩展 `setStatus(undefined)` 隐藏、Claude statusline 输出空串、Codex 包装脚本静默退出 0；查询失败仍保留 `QG ?` 降级。
 - 测试更新：新增 no-quota 快照、0 阈值关闭窗口、monthly 启用判定、适配器隐藏行为用例，`npm test` 57/57 通过。
+
+### 补充变更（month 阈值配置文档与别名）
+
+- README「阈值与退出码」表增加 monthly 列与退出码判定说明（任一已启用窗口 hard→3 / soft→2 / 无限制→0）。
+- monthly 阈值 env 支持 `QG_MONTHLY_SOFT/QG_MONTHLY_HARD` 及别名 `QG_MONTH_SOFT/QG_MONTH_HARD`（兼容 `AFP_*`）；config.json 的 `thresholds` 支持键名 `monthly` 或 `month`。
+- 模板与 Claude/Codex 规则片段同步 monthly 配置说明；测试补充别名用例，`npm test` 57/57 通过。

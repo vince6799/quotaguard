@@ -32,25 +32,21 @@ npm test
 
 ## 阈值与退出码
 
-| 级别 | 5h 窗口 | weekly 窗口 | 动作 |
-| :--- | :--- | :--- | :--- |
-| soft | ≥ 75% | ≥ 88% | 完成当前微任务到干净可提交状态，不再开新微任务 |
-| hard | ≥ 85% | ≥ 95% | 立即停止，写 HANDOVER，结束本轮 |
+| 级别 | 5h 窗口（默认） | weekly 窗口（默认） | monthly 窗口（默认） | 动作 |
+| :--- | :--- | :--- | :--- | :--- |
+| soft | ≥ 75% | ≥ 88% | 不限制（`0`） | 完成当前微任务到干净可提交状态，不再开新微任务 |
+| hard | ≥ 85% | ≥ 95% | 不限制（`0`） | 立即停止，写 HANDOVER，结束本轮 |
 
-| 级别 | 5h 窗口 | weekly 窗口 | 动作 |
-| :--- | :--- | :--- | :--- |
-| soft | ≥ 75% | ≥ 88% | 完成当前微任务到干净可提交状态，不再开新微任务 |
-| hard | ≥ 85% | ≥ 95% | 立即停止，写 HANDOVER，结束本轮 |
-
-- 环境变量覆盖（每个窗口的 soft / hard 独立配置，**`0` 表示不限制**）：
+- 环境变量覆盖（每个窗口的 soft / hard **独立**配置，**`0` 表示不限制**）：
   - 5h：`QG_SOFT` / `QG_HARD`
   - weekly：`QG_WEEKLY_SOFT` / `QG_WEEKLY_HARD`
-  - monthly：`QG_MONTHLY_SOFT` / `QG_MONTHLY_HARD`（默认 `0/0`，即默认不限制/不展示）
+  - monthly：`QG_MONTHLY_SOFT` / `QG_MONTHLY_HARD`（别名 `QG_MONTH_SOFT` / `QG_MONTH_HARD`；默认 `0/0`，启用示例：`QG_MONTHLY_SOFT=90 QG_MONTHLY_HARD=95`）
   - 兼容旧 `AFP_*` 变量名
 - 自适应护栏：`QG_BUFFER`（默认 `8`），当前 5h 百分比 + 缓冲 ≥ hard 时判定为 soft
 - **按限制展示**：只有「快照里存在且配置了非 0 阈值」的窗口才会出现在状态栏（5h / wk / mo）；
   如果全部窗口都无限制，或当前账号没有配额限制（普通 API / 无 quota 订阅）→ **不显示任何状态**（`qg check` 退出码 0、无输出）
 - 退出码：`0 = ok`、`2 = soft`、`3 = hard`、`1 = error`
+  - 任一已启用窗口（5h / weekly / monthly）达到 hard → `3`；任一达到 soft（且未 hard）→ `2`；均未触发或无限制 → `0`
 - 缓存：上游查询结果默认缓存 30s（配置文件 `cacheTtlSeconds` 或 `QG_CACHE_TTL` 秒覆盖，`0` 关闭）
 
 ## 配置
@@ -70,6 +66,7 @@ npm test
 ```
 
 - `thresholds` 中 `0` 表示不限制（该窗口不判定也不展示）；env 优先于配置文件
+- monthly 启用示例：`"monthly": { "soft": 90, "hard": 95 }`（也可使用键名 `month`）
 - Provider 可用：`volcengine-agent-plan`（别名 `volcengine`）；新 Provider 可调用 `registerProvider()` 扩展
 - 优先级：env `QG_PROVIDER` > 配置文件 `provider` > 默认 `volcengine-agent-plan`
 - `qg config` 可查看当前生效配置
