@@ -116,7 +116,7 @@ if [ ! -f "$REPO_DIR/bin/qg.js" ]; then
     fetched=0
     if [ "${QG_PREFER_TARBALL:-0}" != "1" ] && command -v git >/dev/null 2>&1; then
         if [ -d "$BOOT_HOME/.git" ]; then
-            if git -C "$BOOT_HOME" fetch --depth 1 origin "$REF" >/dev/null 2>&1 && git -C "$BOOT_HOME" checkout -q FETCH_HEAD; then
+            if git -C "$BOOT_HOME" fetch --depth 1 origin "$REF" >/dev/null 2>&1 && git -C "$BOOT_HOME" checkout -q -B "$REF" FETCH_HEAD; then
                 fetched=1
             fi
         else
