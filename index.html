@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quotaguard — AI subscription quota guard for coding agents</title>
+<meta name="description" content="quotaguard (qg) monitors Agent Plan multi-window quota (5h / weekly / monthly) and enforces soft / hard stop-and-handover gates for Pi, Claude Code and Codex.">
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="./">quota<span>guard</span></a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#usage">Usage</a>
+      <a href="#adapters">Adapters</a>
+      <a href="#cli">CLI</a>
+      <a href="https://github.com/vince6799/quotaguard">GitHub</a>
+      <a class="lang" href="./zh-CN/">简体中文</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <h1><small>AI subscription quota guard</small>quotaguard</h1>
+      <p class="lead">One place to watch multi-window subscription quota (5h / weekly / monthly) and make coding agents stop cleanly before they burn through the limit. Supports Pi, Claude Code and Codex.</p>
+      <div class="badges">
+        <span class="badge"><b>qg</b> CLI · zero runtime deps</span>
+        <span class="badge">Node.js <b>≥ 20</b></span>
+        <span class="badge">Provider: <b>volcengine-agent-plan</b></span>
+        <span class="badge">Roadmap: <b>claude-code-subscription · codex-subscription · google-ai-subscription (Ultra-plan only for other agents)</b> (planned)</span>
+        <span class="badge">License: <b>MIT</b></span>
+      </div>
+      <div class="cta">
+        <a class="btn primary" href="#install">Get started</a>
+        <a class="btn ghost" href="https://github.com/vince6799/quotaguard">View on GitHub</a>
+        <a class="btn ghost" href="https://github.com/vince6799/quotaguard/blob/main/README.md">Full README</a>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Why quotaguard</h2>
+      <p class="sub">Let agents finish the current micro-task cleanly at soft, stop immediately at hard — with a handover document ready for the next session.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Multi-window thresholds</h3>
+          <p>Independent <code>soft</code> / <code>hard</code> thresholds for 5h, weekly and monthly windows. Defaults: 5h 75/85, weekly 88/95, monthly 98.5/99. <code>0</code> means unlimited.</p>
+        </div>
+        <div class="card">
+          <h3>Adaptive guardrail</h3>
+          <p>If <code>5h percent + QG_BUFFER</code> (default 8) reaches hard before a new task starts, it is treated as soft so wrap-up work still has headroom.</p>
+        </div>
+        <div class="card">
+          <h3>Correct subscription</h3>
+          <p>Resolves the active model's API key from Pi <code>models.json</code> and matches it to an arkcli profile, so quota from another subscription is never shown.</p>
+        </div>
+        <div class="card">
+          <h3>Adapter ecosystem</h3>
+          <p>Pi and omp footer extensions with <code>/qg</code> / <code>/qg-sso</code>, Claude Code statusline + hook, Codex wrapper + rule snippet. One installer manages all four targets.</p>
+        </div>
+        <div class="card">
+          <h3>Handover on stop</h3>
+          <p><code>qg handover</code> writes a structured <code>docs/HANDOVER.md</code> skeleton with quota snapshot, git state and next micro-task.</p>
+        </div>
+        <div class="card">
+          <h3>Auto SSO</h3>
+          <p>Switch to an unauthenticated provider in Pi or omp: the prompt names the provider/model and offers two options (1 auto-open the SSO URL, falling back to manual copy; 2 manual copy), with typed 1/2 fallback if no selector; <code>/qg-sso</code> restarts login anytime.</p>
+        </div>
+      <div class="card"><h3>Provider detection</h3><p><code>qg config</code> reports <code>detectedProvider</code> from layered signals: runtime model context, base URL patterns and local credential stores (arkcli, Claude Code, Codex, Gemini/gcloud ADC). See <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>.</p></div>
+      <div class="card"><h3>Roadmap: more providers</h3><p>Planned on the same provider contract: <code>claude-code-subscription</code> (Claude Code Pro/Max subscription only, 5h + weekly), <code>codex-subscription</code> (ChatGPT Codex, 5h + weekly), <code>google-ai-subscription</code> (Google AI / Gemini subscription; not usable from other agents except Google AI Ultra plan). See <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PROVIDERS.md">docs/PROVIDERS.md</a>.</p></div>
+</div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <p class="sub">Pick one of three ways. All of them install the <code>qg</code> CLI and agent adapters.</p>
+      <h3>1 · Direct from GitHub (no clone)</h3>
+<pre>curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash</pre>
+      <p class="sub">With options: <code>| bash -s -- --target pi,omp,claude --symlink --merge-settings</code></p>
+
+      <h3>2 · git clone</h3>
+<pre>git clone https://github.com/vince6799/quotaguard.git
+cd quotaguard &amp;&amp; ./scripts/install.sh
+npm test   # no network / arkcli required</pre>
+
+      <h3>3 · npm global (CLI only)</h3>
+<pre>npm install -g https://github.com/vince6799/quotaguard/archive/refs/heads/main.tar.gz
+bash "$(npm root -g)/quotaguard/scripts/install.sh"</pre>
+      <p class="sub">The tarball URL is faster than the <code>github:</code> shorthand; run the installer once to write adapters and <code>install.json</code>.</p>
+    </div>
+  </section>
+
+  <section id="usage">
+    <div class="wrap">
+      <h2>Usage</h2>
+      <p class="sub">Quota status in one line, stopped decisions by exit code.</p>
+<pre>qg status                 # details; QG ? on failure, exit code always 0
+qg status --format line   # QG 5h 24% (494/2000) · wk 91% [soft]
+qg check                  # exit 0=ok · 2=soft · 3=hard · 1=error
+qg config                 # effective provider / cache / thresholds / model context
+qg thresholds set wk 85 92 mo 98.5 99
+qg handover --next "T2.1b: add config cache"
+qg update                 # update code + reinstall adapters</pre>
+      <table>
+        <thead><tr><th>Level</th><th>5h (default)</th><th>weekly (default)</th><th>monthly (default)</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr><td><span class="tag warn">soft</span></td><td>≥ 75%</td><td>≥ 88%</td><td>≥ 98.5%</td><td>Finish current micro-task cleanly; start no new one</td></tr>
+          <tr><td><span class="tag err">hard</span></td><td>≥ 85%</td><td>≥ 95%</td><td>≥ 99%</td><td>Stop immediately, write HANDOVER, end this round</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="adapters">
+    <div class="wrap">
+      <h2>Agent adapters</h2>
+      <p class="sub">Install with <code>--target pi,claude,codex</code> or auto-detect. Adapters can be copied (<code>--copy</code>) or symlinked (<code>--symlink</code>).</p>
+      <div class="grid">
+        <div class="card">
+          <h3>Pi</h3>
+          <p>Footer status <code>QG 5h … · wk …</code>, <code>/qg</code> details, auto-refresh on session/turn/tool/model events, auto SSO link with provider/model when switching to an unauthenticated provider; <code>QG_AUTO_SSO=0</code> manual copy, <code>1</code> auto-open in browser (falls back to manual copy), <code>auto</code> (default) offers two options at auth time (1 auto / 2 manual) with typed fallback; <code>/qg-sso</code> restarts login.</p>
+        </div>
+        <div class="card">
+          <h3>Claude Code</h3>
+          <p><code>statusline.sh</code> single-line quota and <code>UserPromptSubmit</code> hook injecting soft/hard constraints. <code>--merge-settings</code> keeps an existing statusline via wrapper.</p>
+        </div>
+        <div class="card">
+          <h3>Codex</h3>
+          <p><code>.codex/qg-check.sh [--quiet]</code> wrapper with matching exit codes and ACTION hints, plus an AGENTS.md rule snippet.</p>
+        </div>
+        <div class="card"><h3>omp (Oh My Pi)</h3><p>Pi-compatible extension in <code>~/.omp/agent/extensions/quotaguard.ts</code>: footer status, <code>/qg</code> / <code>/qg-sso</code>, auto-refresh on agent/tool/model changes, auto SSO with provider/model and mode options on unauthenticated provider switch.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cli">
+    <div class="wrap">
+      <h2>CLI &amp; configuration</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Commands</h3>
+          <p><code>status</code>, <code>check</code>, <code>thresholds</code>, <code>handover</code>, <code>providers</code>, <code>config</code> (with <code>detectedProvider</code>), <code>init-rules</code>, <code>update</code>.</p>
+        </div>
+        <div class="card">
+          <h3>Config</h3>
+          <p><code>~/.config/quotaguard/config.json</code> — provider, cache TTL, thresholds, limits and model→profile mappings.</p>
+        </div>
+        <div class="card">
+          <h3>Environment</h3>
+          <p><code>QG_SOFT/QG_HARD</code>, <code>QG_WEEKLY_*</code>, <code>QG_MONTHLY_*</code>, <code>QG_BUFFER</code>, <code>QG_5H_TOTAL</code> … env overrides config.</p>
+        </div>
+      </div>
+      <p class="sub" style="margin-top:22px">Full reference: <a href="https://github.com/vince6799/quotaguard/blob/main/README.md">README.md</a> · <a href="https://github.com/vince6799/quotaguard/blob/main/docs/PLAN.md">docs/PLAN.md</a> · <a href="https://github.com/vince6799/quotaguard/blob/main/templates/AGENT_RULES.md">AGENT_RULES.md</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>quotaguard · MIT License · <a href="https://github.com/vince6799/quotaguard">GitHub</a></div>
+    <div><a href="./">English</a> · <a href="./zh-CN/">简体中文</a></div>
+  </div>
+</footer>
+</body>
+</html>
