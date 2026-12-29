@@ -113,6 +113,12 @@ export function updateQuotaguard(opts) {
       }
       const out = (p.stdout || "").trim();
       if (out) stdout.write(`${out}\n`);
+      // bootstrap/脱离分支的仓库：更新后切回 main 分支并设置 upstream，方便后续 git 操作
+      const br = git(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]);
+      if ((br.stdout || "").trim() === "HEAD") {
+        git(repoRoot, ["checkout", "-q", "-B", "main"]);
+        git(repoRoot, ["branch", "-q", "--set-upstream-to=origin/main", "main"]);
+      }
     }
   }
 
