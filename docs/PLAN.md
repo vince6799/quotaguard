@@ -277,3 +277,11 @@ quotaguard/
 - `scripts/install.sh` 新增 `--claude-dir <dir>`（及 `--claude-dir=<dir>`、env `QG_CLAUDE_DIR`）：优先级 `--claude-dir` > `QG_CLAUDE_DIR` > `CLAUDE_CONFIG_DIR` > `~/.claude`（project 模式默认 `$PWD/.claude`）；相对路径会按当前目录规范化；状态栏/包装脚本/hooks/settings 均写入该目录；`install.json` 记录 `claudeDir`。
 - `qg update` 自动复用记录的 `claudeDir`；新增 `qg update --claude-dir <dir>` 修改目录并重新安装（同步更新 `install.json`）。
 - 测试新增 `test/update.test.js` 用例（自定义目录、`QG_CLAUDE_DIR`、`qg update` 复用、`qg update --claude-dir` 迁移），全套 `npm test` 通过。
+
+### 补充变更（Claude Code QG ? / Ark 识别 / 自动 SSO）
+
+- `adapters/claude/statusline.sh`：增强 qg/node 解析兜底（`QG_BIN`、PATH、`~/.local/bin/qg`、`/usr/local/bin/qg`、`/opt/homebrew/bin/qg`、repo-relative；node 走 PATH/`QG_NODE`/`NVM_BIN`/`~/.nvm/versions/node/*/bin/node` 等）；读取 Claude stdin JSON 提取 `model.id` 传入 `QG_MODEL`；查询失败仍降级 `QG ?`，无限制/非 Ark 返回空。
+- 包装脚本（`install.sh` 生成）修正：一次捕获 stdin 存临时文件并同时喂给原 statusline（claude-hud）与 qg statusline，避免原命令消费 stdin 后 qg 拿不到 session JSON。
+- `src/core/claude-settings.js`：读取 `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` 及项目 `.claude/settings{,.local}.json` 的 `env`；`model-context.js` 在进程 env 缺失 `ANTHROPIC_*` 时回退读取（进程 env 优先）；`config.js` 的 `QG_CONFIG` 也可从 Claude settings env 回退。
+- `qg sso [--format json]` / `qg sso --code <code>`（`src/core/sso.js`）：封装火山 SSO 两段式；Claude `qg-gate.cjs` 在未匹配 profile 时自动启动 SSO 并输出授权 URL（缓存 8 分钟不重复提示）；`qg-gate.cjs` 亦增强 qg 路径/node 兜底。
+- 测试新增 `test/sso.test.js`、Claude settings env 回退、statusline 无 PATH 兜底、hook 自动 SSO 提示用例；`npm test` 103/103 通过。

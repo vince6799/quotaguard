@@ -19,6 +19,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadClaudeSettingsEnv } from "./claude-settings.js";
 import { execFileSync } from "node:child_process";
 
 /**
@@ -298,10 +299,13 @@ export function resolveModelContext(opts = {}) {
   let arkRelevant = true;
 
   // Claude Code（通过 settings.json env 指定 Ark / 第三方 Anthropic 兼容网关）
+  // 进程 env 缺失时回退读取 Claude settings.json 的 env（statusline/hook 子进程可能不继承）
   if (!providerName && !apiKey && !env.PI_PROVIDER) {
-    const cBase = env.ANTHROPIC_BASE_URL || "";
-    const cKey = env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "";
-    const cModel = env.ANTHROPIC_MODEL || "";
+    const cSettings = loadClaudeSettingsEnv(env, opts.cwd || env.PWD || null);
+    const cBase = env.ANTHROPIC_BASE_URL || cSettings.ANTHROPIC_BASE_URL || "";
+    const cKey =
+      env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || cSettings.ANTHROPIC_AUTH_TOKEN || cSettings.ANTHROPIC_API_KEY || "";
+    const cModel = env.ANTHROPIC_MODEL || cSettings.ANTHROPIC_MODEL || "";
     if (cBase || cKey || cModel) {
       const isArk = /volces\.com|volcengine\.com|\/api\/(plan|coding|v3)\b/i.test(cBase) || /^ark-/.test(cKey);
       arkRelevant = isArk;

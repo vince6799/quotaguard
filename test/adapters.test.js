@@ -129,3 +129,49 @@ test("codex wrapper: 透传 qg exit code 0/2/3", () => {
   assert.equal(rNone.status, 0);
   assert.equal(rNone.stdout, "");
 });
+
+test("claude statusline: PATH 缺少 qg/node 时从 ~/.local/bin/qg 兜底", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "qg-home-"));
+  const binDir = path.join(home, ".local/bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  const fake = path.join(binDir, "qg");
+  fs.writeFileSync(fake, "#!/usr/bin/env bash\nif [ \"$1\" = check ]; then echo 'QG 5h 7% · wk 8% · mo 9%'; fi\n", { mode: 0o755 });
+  const r = spawnSync(STATUSLINE, [], {
+    encoding: "utf8",
+    input: JSON.stringify({ model: { id: "deepseek-v4.1-flash-economy" } }),
+    env: { HOME: home, PATH: "/usr/bin:/bin" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "QG 5h 7% · wk 8% · mo 9%");
+});
+
+test("claude hook: 未匹配 profile 时自动启动 SSO 并把授权 URL 注入上下文（同一 URL 不重复提示）", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qg-gate-sso-"));
+  const bin = path.join(dir, "fake-qg.sh");
+  fs.writeFileSync(
+    bin,
+    `#!/usr/bin/env bash
+if [ "$1" = sso ]; then
+  cat <<'JSON'
+{"authorize_url":"https://signin.example/sso?state=abc","expires_in_sec":600,"next_command":"qg sso --code <code>"}
+JSON
+  exit 0
+fi
+echo 'API key for active model provider "claude-code-ark" does not match any arkcli profile' >&2
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "qg-home-sso-"));
+  const env = { ...process.env, QG_BIN: bin, HOME: home, XDG_CACHE_HOME: path.join(home, ".cache") };
+  const r = runGate(bin, { stdin: JSON.stringify({ hook_event_name: "UserPromptSubmit" }), env: { HOME: home, XDG_CACHE_HOME: path.join(home, ".cache") } });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.match(out.hookSpecificOutput.additionalContext, /https:\/\/signin\.example\/sso\?state=abc/);
+  assert.match(out.systemMessage, /SSO/);
+
+  // 8 分钟内同一 URL 不重复提示
+  const r2 = runGate(bin, { stdin: JSON.stringify({ hook_event_name: "UserPromptSubmit" }), env: { HOME: home, XDG_CACHE_HOME: path.join(home, ".cache") } });
+  assert.equal(r2.status, 0);
+  assert.equal(r2.stdout.trim(), "");
+});

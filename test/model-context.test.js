@@ -393,3 +393,51 @@ test("cli: Claude Code 非 Ark 网关 → 不展示（exit 0 无输出）", asyn
   assert.equal(code, 0);
   assert.equal(io.text().stdout, "");
 });
+
+test("Claude settings.json env 回退：Ark 配置在 statusline 不继承 env 时仍可识别", () => {
+  const { dir, arkcliCfg } = makeEnv();
+  const claudeDir = path.join(dir, "claude-cfg");
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(claudeDir, "settings.json"),
+    JSON.stringify({
+      env: {
+        ANTHROPIC_BASE_URL: "https://ark.cn-beijing.volces.com/api/plan",
+        ANTHROPIC_AUTH_TOKEN: "ark-medium-key",
+        ANTHROPIC_MODEL: "deepseek-v4.1-flash-economy",
+        QG_CONFIG: path.join(dir, "custom-qg.json"),
+      },
+    }),
+  );
+  const env = { HOME: dir, CLAUDE_CONFIG_DIR: claudeDir, QG_ARKCLI_CONFIG: arkcliCfg };
+  const ctx = resolveModelContext({ env });
+  assert.equal(ctx.providerName, "claude-code-ark");
+  assert.equal(ctx.profile, "agent-plan-medium");
+  assert.equal(ctx.arkRelevant, true);
+  assert.equal(ctx.unmatched, false);
+
+  // 非 Ark settings（公司网关）
+  fs.writeFileSync(
+    path.join(claudeDir, "settings.json"),
+    JSON.stringify({
+      env: {
+        ANTHROPIC_BASE_URL: "https://api.rdsec.trendmicro.com/prod/aiendpoint/",
+        ANTHROPIC_AUTH_TOKEN: "not-ark-jwt",
+      },
+    }),
+  );
+  const nonArk = resolveModelContext({ env });
+  assert.equal(nonArk.arkRelevant, false);
+  assert.equal(nonArk.unmatched, false);
+
+  // 进程 env 优先于 settings.json
+  fs.writeFileSync(
+    path.join(claudeDir, "settings.json"),
+    JSON.stringify({ env: { ANTHROPIC_BASE_URL: "https://api.rdsec.trendmicro.com/prod/aiendpoint/", ANTHROPIC_AUTH_TOKEN: "jwt" } }),
+  );
+  const override = resolveModelContext({
+    env: { ...env, ANTHROPIC_BASE_URL: "https://ark.cn-beijing.volces.com/api/plan", ANTHROPIC_AUTH_TOKEN: "ark-medium-key" },
+  });
+  assert.equal(override.providerName, "claude-code-ark");
+  assert.equal(override.profile, "agent-plan-medium");
+});

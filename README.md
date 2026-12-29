@@ -472,6 +472,19 @@ MIT
 - **Claude Code 使用 Ark 时状态识别**：statusline/hook 继承 `settings.json` 的 `env`（`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`），qg 会自动按 `ANTHROPIC_AUTH_TOKEN` 匹配 `~/.arkcli/config.yaml` 里的 profile 并查询对应订阅；非 Ark 网关（如公司代理 JWT 或普通 API）返回空快照 → 不显示状态（`qg check` exit 0、无输出），不会误报或触发 SSO。
 - 若 Ark Key 未匹配到任何 arkcli profile：`qg check` exit 1、状态栏显示 `QG ?`；在 Pi 中会自动启动 SSO，Claude Code 可在终端执行 `qg` 对应的 SSO 流程（`arkcli auth login volc-sso --no-browser` → 授权 URL → `arkcli auth login --no-browser --code <授权码>`），或用 `QG_CONFIG` 的 `models` 映射指定 profile。
 
+
+### Claude Code 状态加载排查（QG ? / 未识别 Ark）
+
+- **`QG ?` 常见原因**：Claude Code 启动的 statusline/hook 子进程可能拿不到 `~/.local/bin` 的 PATH 或 node；新版 `statusline.sh` / `qg-gate.cjs` 已内置兜底查找 `QG_BIN`、`qg` on PATH、`~/.local/bin/qg`、`/usr/local/bin/qg`、`/opt/homebrew/bin/qg` 以及 `~/.nvm/versions/node/*/bin/node`，并把 stdin JSON 中的 `model.id` 传给 qg。
+- **Ark 识别**：qg 优先读进程 env 的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`；若 statusline 子进程未继承 settings env，则自动回退读取 `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`（以及项目 `.claude/settings.json` / `.claude/settings.local.json`）的 `env`，并按 API Key 匹配 arkcli profile。非 Ark 网关（公司代理 JWT / 普通 API）隐藏状态（无输出，不报错）。
+- **未认证自动走 SSO**：Claude Code 的 `UserPromptSubmit` hook 检测到 `does not match any arkcli profile` 时，会自动执行 `qg sso` 生成授权 URL 并注入会话提示（同一 URL 8 分钟内不重复提示）；完成认证：
+  ```bash
+  qg sso                           # 生成授权 URL（Phase 1）
+  qg sso --code <base64授权码>     # 提交授权码完成登录（Phase 2）
+  ```
+  （`qg sso --format json` 可脚本化；等价于 `arkcli auth login --no-browser --code <code>`）
+- **`QG_CONFIG` 也可写在 Claude settings.json 的 `env` 里**，statusline/hook 子进程未继承 env 时 qg 会从 settings.json 读取回退。
+
 ## 阈值配置命令
 
 ```bash

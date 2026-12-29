@@ -39,30 +39,75 @@ function parseHookEvent(raw) {
   }
 }
 
-function runQg() {
-  const args = ["check", "--format", "json"];
-  if (process.env.QG_BIN) {
-    return spawnSync(process.env.QG_BIN, args, {
-      encoding: "utf8",
-      timeout: 15_000,
-      env: { ...process.env, QG_CALLER_NAME: "claude" },
-    });
+function resolveQg() {
+  if (process.env.QG_BIN && fs.existsSync(process.env.QG_BIN)) return process.env.QG_BIN;
+  const fromPath = spawnSync("which", ["qg"], { encoding: "utf8", timeout: 3000 });
+  const p = (fromPath.stdout || "").split("\n")[0]?.trim();
+  if (fromPath.status === 0 && p && fs.existsSync(p)) return p;
+  const candidates = [
+    path.join(process.env.HOME || "", ".local/bin/qg"),
+    "/usr/local/bin/qg",
+    "/opt/homebrew/bin/qg",
+    path.resolve(__dirname, "../../../bin/qg.js"),
+    path.resolve(__dirname, "../../../.local/bin/qg.js"),
+  ];
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
   }
-  const fromPath = spawnSync("qg", args, {
-    encoding: "utf8",
-    timeout: 15_000,
-    env: { ...process.env, QG_CALLER_NAME: "claude" },
-  });
-  if (!fromPath.error) return fromPath;
-  const repoBin = path.resolve(__dirname, "../../../bin/qg.js");
-  if (fs.existsSync(repoBin)) {
-    return spawnSync(process.execPath, [repoBin, ...args], {
-      encoding: "utf8",
-      timeout: 15_000,
-      env: { ...process.env, QG_CALLER_NAME: "claude" },
-    });
+  return "qg";
+}
+
+function runQg(argsOverride) {
+  const args = argsOverride || ["check", "--format", "json"];
+  const bin = resolveQg();
+  const env = { ...process.env, QG_CALLER_NAME: "claude" };
+  if (String(bin).endsWith(".js")) {
+    return spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", timeout: 15_000, env });
   }
-  return fromPath;
+  return spawnSync(bin, args, { encoding: "utf8", timeout: 15_000, env });
+}
+
+function extractJson(text) {
+  if (!text) return null;
+  const end = text.lastIndexOf("}");
+  if (end < 0) return null;
+  let start = text.indexOf("{");
+  while (start >= 0 && start < end) {
+    try {
+      const obj = JSON.parse(text.slice(start, end + 1));
+      if (obj && typeof obj === "object") return obj;
+    } catch {}
+    start = text.indexOf("{", start + 1);
+  }
+  return null;
+}
+
+function maybeSsoPrompt(res) {
+  const err = String(res.stderr || "") + String(res.stdout || "");
+  if (!err.includes("does not match any arkcli profile") && !err.includes("cannot resolve API key")) return null;
+  const cacheBase = process.env.XDG_CACHE_HOME || path.join(process.env.HOME || ".", ".cache");
+  const pendingFile = path.join(cacheBase, "quotaguard", "claude-sso.json");
+  let pending = null;
+  try { pending = JSON.parse(fs.readFileSync(pendingFile, "utf8")); } catch {}
+  const now = Date.now();
+  if (pending && pending.url && now - pending.ts < 8 * 60 * 1000) {
+    // URL already shown recently; don't spam every prompt
+    return null;
+  }
+  const sso = runQg(["sso", "--format", "json"]);
+  const data = extractJson(sso.stdout || "");
+  if (!data || !data.authorize_url) return null;
+  try {
+    fs.mkdirSync(path.dirname(pendingFile), { recursive: true });
+    fs.writeFileSync(pendingFile, JSON.stringify({ ts: now, url: data.authorize_url }) + "\n");
+  } catch {}
+  return [
+    "quotaguard: the active model's API key does not match any arkcli profile (not authenticated for quota). Volcengine SSO login has been started:",
+    "1) Open this URL in a browser on any device:",
+    data.authorize_url,
+    "2) Paste the base64 code shown on the page by running: qg sso --code <code> (or arkcli auth login --no-browser --code <code>)",
+    `(URL expires in ${Math.round((data.expires_in_sec || 600) / 60)} min; if expired run: qg sso)`,
+  ].join("\n");
 }
 
 function buildMessage(result) {
@@ -89,7 +134,22 @@ function main() {
   const raw = readStdin();
   const event = parseHookEvent(raw);
   const res = runQg();
-  if (!res || res.error || typeof res.status !== "number" || res.status === 1) return 0;
+  if (!res || res.error || typeof res.status !== "number") return 0;
+  if (res.status === 1) {
+    const ssoMessage = maybeSsoPrompt(res);
+    if (!ssoMessage) return 0;
+    if (event === "UserPromptSubmit") {
+      process.stdout.write(
+        JSON.stringify({
+          systemMessage: ssoMessage,
+          hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: ssoMessage },
+        }) + "\n",
+      );
+    } else {
+      process.stdout.write(JSON.stringify({ systemMessage: ssoMessage }) + "\n");
+    }
+    return 0;
+  }
 
   let result;
   try {

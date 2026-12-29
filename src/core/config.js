@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadClaudeSettingsEnv } from "./claude-settings.js";
 
 export const DEFAULT_CONFIG = Object.freeze({
   provider: null,
@@ -32,6 +33,9 @@ export const DEFAULT_CONFIG = Object.freeze({
  */
 export function configPath(env = process.env) {
   if (env.QG_CONFIG) return path.resolve(env.QG_CONFIG);
+  // Claude Code statusline/hook 子进程可能拿不到 settings.json 的 env；回退读取其中 QG_CONFIG
+  const claudeEnv = loadClaudeSettingsEnv(env, env.PWD || null);
+  if (claudeEnv.QG_CONFIG) return path.resolve(claudeEnv.QG_CONFIG);
   const base = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), ".config");
   return path.join(base, "quotaguard", "config.json");
 }

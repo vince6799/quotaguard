@@ -16,6 +16,7 @@ import { resolveModelContext } from "./core/model-context.js";
 import { detectProviderSubscription, formatDetectedProvider } from "./core/credential-detect.js";
 import { applyLimits, resolveLimits } from "./core/limits.js";
 import { updateQuotaguard } from "./core/update.js";
+import { ssoComplete, ssoStart } from "./core/sso.js";
 import { REPO_ROOT, TEMPLATES_DIR, writeHandover } from "./core/handover.js";
 import { getProvider, listProviders } from "./providers/interface.js";
 
@@ -194,6 +195,33 @@ export async function main(argv, io = {}) {
   };
 
   switch (cmd) {
+    case "sso": {
+      const code = typeof flags.code === "string" ? flags.code : null;
+      if (code) {
+        const r = ssoComplete(code, { env });
+        if (!r.ok) {
+          writeOut(stderr, `SSO login failed: ${r.error}`);
+          return EXIT_CODE.ERROR;
+        }
+        writeOut(stdout, r.output || "SSO login succeeded");
+        return EXIT_CODE.OK;
+      }
+      const r = ssoStart({ env });
+      if (!r.ok) {
+        writeOut(stderr, `SSO start failed: ${r.error}`);
+        return EXIT_CODE.ERROR;
+      }
+      if (flags.format === "json") {
+        writeOut(stdout, JSON.stringify({ authorize_url: r.authorize_url, expires_in_sec: r.expires_in_sec, next_command: r.next_command }, null, 2));
+      } else {
+        writeOut(stdout, "Open the following URL on any device to complete Volcengine SSO:");
+        writeOut(stdout, r.authorize_url);
+        writeOut(stdout, `Then paste the base64 code with: ${r.next_command}`);
+        writeOut(stdout, `(URL expires in ${Math.round(r.expires_in_sec / 60)} min)`);
+      }
+      return EXIT_CODE.OK;
+    }
+
     case "thresholds": {
       const sub = positional[1] ?? "show";
       if (sub === "show" || sub === "--show") {
