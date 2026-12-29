@@ -182,3 +182,55 @@ test("qg update：无安装记录时只更新代码并提示", async () => {
   assert.match(io.text().stdout, /Code updated/);
   assert.match(io.text().stdout, /Re-run the install command/);
 });
+
+test("install.sh --claude-dir / QG_CLAUDE_DIR：自定义 Claude 目录并写入安装记录", () => {
+  const sb = sandboxEnv();
+  const custom = path.join(sb.home, "custom-claude-dir");
+  const r = spawnSync(INSTALL, ["--target", "claude", "--claude-dir", custom, "--merge-settings"], {
+    env: sb.env,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(custom, "statusline.sh")));
+  assert.ok(fs.existsSync(path.join(custom, "hooks/qg-gate.cjs")));
+  assert.ok(fs.existsSync(path.join(custom, "settings.json")));
+  assert.ok(!fs.existsSync(path.join(sb.env.CLAUDE_CONFIG_DIR, "statusline.sh")));
+  const st = JSON.parse(fs.readFileSync(installStatePath(sb.env), "utf8"));
+  assert.equal(fs.realpathSync(st.claudeDir), fs.realpathSync(custom));
+
+  // 环境变量 QG_CLAUDE_DIR 也可指定（CLI flag 优先）
+  const envDir = path.join(sb.home, "env-claude-dir");
+  const r2 = spawnSync(INSTALL, ["--target", "claude"], {
+    env: { ...sb.env, QG_CLAUDE_DIR: envDir, CLAUDE_CONFIG_DIR: path.join(sb.home, "ignored-claude") },
+    encoding: "utf8",
+  });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.ok(fs.existsSync(path.join(envDir, "statusline.sh")));
+  assert.ok(!fs.existsSync(path.join(sb.home, "ignored-claude", "statusline.sh")));
+});
+
+test("qg update 复用 claudeDir；--claude-dir 可修改并重新安装", async () => {
+  const sb = sandboxEnv();
+  const custom = path.join(sb.home, "claude-a");
+  const r = spawnSync(INSTALL, ["--target", "claude", "--claude-dir", custom], { env: sb.env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const statusline = path.join(custom, "statusline.sh");
+  fs.writeFileSync(statusline, "stale\n");
+
+  const io = capture();
+  assert.equal(await main(["update"], { ...io, env: { ...sb.env, QG_UPDATE_NO_PULL: "1" } }), 0, io.text().stderr);
+  assert.match(fs.readFileSync(statusline, "utf8"), /quotaguard-statusline-direct/);
+
+  // 修改到新目录
+  const custom2 = path.join(sb.home, "claude-b");
+  const io2 = capture();
+  assert.equal(
+    await main(["update", "--claude-dir", custom2], { ...io2, env: { ...sb.env, QG_UPDATE_NO_PULL: "1" } }),
+    0,
+    io2.text().stderr,
+  );
+  assert.ok(fs.existsSync(path.join(custom2, "statusline.sh")));
+  assert.ok(fs.existsSync(path.join(custom2, "hooks/qg-gate.cjs")));
+  const st = JSON.parse(fs.readFileSync(installStatePath(sb.env), "utf8"));
+  assert.equal(fs.realpathSync(st.claudeDir), fs.realpathSync(custom2));
+});

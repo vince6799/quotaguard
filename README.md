@@ -447,6 +447,7 @@ MIT
 - **qg 自身配置**：默认 `~/.config/quotaguard/config.json`；用 env `QG_CONFIG=/path/to/config.json` 指定任意路径（可在 Claude Code settings 的 `env` 中设置，statusline/hook 会继承）
 - **自定义 qg 二进制**：env `QG_BIN=/path/to/qg`
 - **statusLine 路径**：`settings.json` 中 `statusLine.command` 指向 `~/.claude/statusline.sh`（或 `quotaguard-statusline.sh` 包装脚本）
+- **安装时指定/修改 Claude 目录**：`./scripts/install.sh --target claude --claude-dir /path/to/.claude`（或 env `QG_CLAUDE_DIR=/path`；优先级 `--claude-dir` > `QG_CLAUDE_DIR` > `CLAUDE_CONFIG_DIR` > `~/.claude`，project 模式默认当前仓库 `.claude`）。安装会记录 `claudeDir` 到 `install.json`，`qg update` 自动复用；也可用 `qg update --claude-dir /new/dir` 修改目录并重新安装。
 
 ### Claude Code 使用 Ark（Agent Plan）示例
 

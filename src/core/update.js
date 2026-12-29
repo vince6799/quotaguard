@@ -50,7 +50,7 @@ export function isNpmGlobalInstall(repoRoot, env = process.env) {
 }
 
 /**
- * @param {{repoRoot: string, env?: Record<string,string|undefined>, cwd?: string, check?: boolean, stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream}} opts
+ * @param {{repoRoot: string, env?: Record<string,string|undefined>, cwd?: string, check?: boolean, claudeDir?: string, stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream}} opts
  * @returns {number} exit code
  */
 export function updateQuotaguard(opts) {
@@ -132,6 +132,8 @@ export function updateQuotaguard(opts) {
         st.scope === "project" ? "--project" : "--global",
       ];
       if (st.binDir) args.push("--bin-dir", String(st.binDir));
+      const claudeDir = opts.claudeDir || st.claudeDir;
+      if (claudeDir) args.push("--claude-dir", String(claudeDir));
       if (st.withRules) args.push("--with-rules");
       if (st.mergeSettings) args.push("--merge-settings");
       const installScript = path.join(repoRoot, "scripts", "install.sh");

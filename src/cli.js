@@ -283,6 +283,7 @@ export async function main(argv, io = {}) {
         env,
         cwd,
         check: Boolean(flags.check),
+        claudeDir: typeof flags["claude-dir"] === "string" ? flags["claude-dir"] : undefined,
         stdout,
         stderr,
       });

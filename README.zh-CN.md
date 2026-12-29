@@ -432,3 +432,9 @@ docs/PLAN.md                 # 设计与分阶段计划
 ## License
 
 MIT
+
+
+## Claude 目录指定
+
+- 安装时：`./scripts/install.sh --target claude --claude-dir /path/to/.claude`（或 env `QG_CLAUDE_DIR`；优先级 `--claude-dir` > `QG_CLAUDE_DIR` > `CLAUDE_CONFIG_DIR` > `~/.claude`）
+- 修改：`qg update --claude-dir /new/dir`（会重新安装并保存到 `~/.config/quotaguard/install.json` 的 `claudeDir`）

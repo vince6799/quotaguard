@@ -271,3 +271,9 @@ quotaguard/
 - `src/core/model-context.js` 支持 Claude Code 的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`：Ark 地址或 `ark-` Key → 匹配 arkcli profile 查询；非 Ark 网关（公司代理 JWT / 普通 API）→ `arkRelevant=false`，CLI 返回空快照（exit 0 无输出、不显示、不触发 SSO/报错）。
 - 文档补充 Claude Code 配置文件位置（`CLAUDE_CONFIG_DIR`、项目 `.claude/settings.json`、`--settings <file>`、managed settings）与 qg 配置覆盖（`QG_CONFIG` / `QG_BIN`）以及 Ark `settings` 示例。
 - 测试新增 Claude env 识别、非 Ark 网关隐藏用例（`test/model-context.test.js` 10/10）。
+
+### 补充变更（可指定/修改 Claude Code 配置目录）
+
+- `scripts/install.sh` 新增 `--claude-dir <dir>`（及 `--claude-dir=<dir>`、env `QG_CLAUDE_DIR`）：优先级 `--claude-dir` > `QG_CLAUDE_DIR` > `CLAUDE_CONFIG_DIR` > `~/.claude`（project 模式默认 `$PWD/.claude`）；相对路径会按当前目录规范化；状态栏/包装脚本/hooks/settings 均写入该目录；`install.json` 记录 `claudeDir`。
+- `qg update` 自动复用记录的 `claudeDir`；新增 `qg update --claude-dir <dir>` 修改目录并重新安装（同步更新 `install.json`）。
+- 测试新增 `test/update.test.js` 用例（自定义目录、`QG_CLAUDE_DIR`、`qg update` 复用、`qg update --claude-dir` 迁移），全套 `npm test` 通过。

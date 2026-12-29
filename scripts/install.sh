@@ -45,6 +45,7 @@ TARGETS=""
 WITH_RULES=0
 MERGE_SETTINGS=0
 BIN_DIR="${QG_BIN_DIR:-$HOME/.local/bin}"
+CLAUDE_DIR_ARG=""
 STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quotaguard"
 STATE_FILE="$STATE_DIR/install.json"
 
@@ -73,6 +74,7 @@ Options:
   --global            Global install (default)
   --with-rules        Inject docs/AGENT_RULES.md, docs/HANDOVER.md and CLAUDE.md/AGENTS.md rule snippets
   --merge-settings    Auto-merge Claude Code settings.json (backs up .bak first; default prints snippet only)
+  --claude-dir <dir>  Claude Code config dir (default $CLAUDE_CONFIG_DIR or ~/.claude; project default .claude)
   --bin-dir <dir>     qg CLI install dir (default ~/.local/bin)
   --uninstall         Uninstall installed files
   --update            Pull latest main and re-run install with the same args (qg update reuses saved params)
@@ -90,6 +92,8 @@ while [ $# -gt 0 ]; do
         --global) SCOPE="global" ;;
         --with-rules) WITH_RULES=1 ;;
         --merge-settings) MERGE_SETTINGS=1 ;;
+        --claude-dir) CLAUDE_DIR_ARG="${2:?missing value for --claude-dir}"; shift 2; continue ;;
+        --claude-dir=*) CLAUDE_DIR_ARG="${1#*=}"; shift; continue ;;
         --bin-dir) BIN_DIR="${2:?missing value for --bin-dir}"; shift 2; continue ;;
         --bin-dir=*) BIN_DIR="${1#*=}"; shift; continue ;;
         --uninstall) ACTION="uninstall" ;;
@@ -212,15 +216,20 @@ fi
 # --- 路径解析 ---
 if [ "$SCOPE" = "project" ]; then
     PI_DIR="$PWD/.pi/extensions"
-    CLAUDE_DIR="$PWD/.claude"
+    CLAUDE_DIR="${CLAUDE_DIR_ARG:-${QG_CLAUDE_DIR:-$PWD/.claude}}"
     CODEX_DIR="$PWD/.codex"
     OMP_DIR="$PWD/.omp/extensions"
 else
     PI_DIR="${PI_AGENT_DIR:-$HOME/.pi/agent}/extensions"
-    CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    CLAUDE_DIR="${CLAUDE_DIR_ARG:-${QG_CLAUDE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}}"
     CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
     OMP_DIR="$OMP_AGENT_RESOLVED/extensions"
 fi
+# 规范化相对路径（例如 --claude-dir ./my-claude）
+case "$CLAUDE_DIR" in
+    /*) ;;
+    *) CLAUDE_DIR="$PWD/$CLAUDE_DIR" ;;
+esac
 
 install_file() {
     local src="$1" dest="$2"
@@ -475,7 +484,7 @@ fi
 
 # --- 保存安装状态（供 `qg update` 复用参数） ---
 mkdir -p "$STATE_DIR"
-QG_STATE_FILE="$STATE_FILE" QG_STATE_TARGETS="$TARGETS" QG_STATE_MODE="$MODE" QG_STATE_SCOPE="$SCOPE" QG_STATE_CWD="$PWD" QG_STATE_BIN="$BIN_DIR" QG_STATE_WITH_RULES="$WITH_RULES" QG_STATE_MERGE="$MERGE_SETTINGS" node -e '
+QG_STATE_FILE="$STATE_FILE" QG_STATE_TARGETS="$TARGETS" QG_STATE_MODE="$MODE" QG_STATE_SCOPE="$SCOPE" QG_STATE_CWD="$PWD" QG_STATE_BIN="$BIN_DIR" QG_STATE_WITH_RULES="$WITH_RULES" QG_STATE_MERGE="$MERGE_SETTINGS" QG_STATE_CLAUDE_DIR="$CLAUDE_DIR" node -e '
 const fs = require("node:fs");
 const doc = {
   targets: process.env.QG_STATE_TARGETS,
@@ -485,6 +494,7 @@ const doc = {
   binDir: process.env.QG_STATE_BIN,
   withRules: process.env.QG_STATE_WITH_RULES === "1",
   mergeSettings: process.env.QG_STATE_MERGE === "1",
+  claudeDir: process.env.QG_STATE_CLAUDE_DIR || null,
 };
 fs.writeFileSync(process.env.QG_STATE_FILE, JSON.stringify(doc, null, 2) + "\n");
 ' || true
