@@ -285,3 +285,9 @@ quotaguard/
 - `src/core/claude-settings.js`：读取 `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` 及项目 `.claude/settings{,.local}.json` 的 `env`；`model-context.js` 在进程 env 缺失 `ANTHROPIC_*` 时回退读取（进程 env 优先）；`config.js` 的 `QG_CONFIG` 也可从 Claude settings env 回退。
 - `qg sso [--format json]` / `qg sso --code <code>`（`src/core/sso.js`）：封装火山 SSO 两段式；Claude `qg-gate.cjs` 在未匹配 profile 时自动启动 SSO 并输出授权 URL（缓存 8 分钟不重复提示）；`qg-gate.cjs` 亦增强 qg 路径/node 兜底。
 - 测试新增 `test/sso.test.js`、Claude settings env 回退、statusline 无 PATH 兜底、hook 自动 SSO 提示用例；`npm test` 103/103 通过。
+
+### 补充变更（Codex 自定义 MCP 状态栏）
+
+- 新增 `adapters/codex/qg-statusline.py`：Codex TUI 自定义 statusline MCP provider（URI `ui://qg-statusline/footer`，工具 `statusline`，title `quotaguard quota`），实现 initialize/ping/tools/list/tools/call/resources/list/resources/read；从 `com.openai/codex-statusline-state` 取当前 thread 的 provider/model/cwd，读取 `$CODEX_HOME/config.toml` 的 `model_providers.<provider>` 解析 base_url / experimental_bearer_token / env_key 传给 `qg check --format json`，渲染 row/text UI（soft 黄、hard 红、ok status-limit；无限制/非 Ark 输出 null 清空；失败显示 `QG ?`）。
+- `scripts/install.sh`：codex 目标安装 `qg-statusline.py` 并自动执行 `codex mcp add qg-statusline -- python3 -u $CODEX_DIR/qg-statusline.py`（可用 `QG_SKIP_CODEX_MCP=1` 跳过）；卸载时清理文件并 `codex mcp remove`；README 增加 `/statusline` 选择说明与 `[tui] status_line_provider` 配置示例。
+- `src/core/model-context.js`：显式 provider（如 Codex `arkcli-agent-plan-med` / `rdsec`）也按 baseUrl/key 判断 `arkRelevant`，非 Ark 网关隐藏；测试新增 `test/codex-statusline.test.js`（协议、env 传递、渲染颜色/清空/失败），`npm test` 109/109 通过。

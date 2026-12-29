@@ -485,6 +485,22 @@ MIT
   （`qg sso --format json` 可脚本化；等价于 `arkcli auth login --no-browser --code <code>`）
 - **`QG_CONFIG` 也可写在 Claude settings.json 的 `env` 里**，statusline/hook 子进程未继承 env 时 qg 会从 settings.json 读取回退。
 
+
+## Codex 状态栏（MCP statusline provider）
+
+Codex 0.180+ 支持自定义 MCP statusline provider。quotaguard 会安装并在 `configure` 时自动注册：
+
+- 文件：`~/.codex/qg-statusline.py`（`adapters/codex/qg-statusline.py`，stdio newline-delimited MCP）
+- 注册（install.sh 自动执行）：`codex mcp add qg-statusline -- python3 -u ~/.codex/qg-statusline.py`
+- 启用：重启 Codex → 打开 `/statusline` → **Choose a status line provider** → 选择 **quotaguard quota**（一次选择后 Codex 会记住）
+- 也可写入配置（如 Codex 版本支持）：
+  ```toml
+  [tui]
+  status_line_provider = { server = "qg-statusline", tool = "statusline" }
+  ```
+- 显示逻辑：按当前 thread 的实际 `model.provider` / `model.id` 读取 `~/.codex/config.toml` 中 `[model_providers.<name>]` 的 `base_url` / `experimental_bearer_token`，调用 `qg check --format json`，footer 显示 `QG 5h X% (used/total) · wk Y% · mo Z%`（soft 黄 / hard 红 / 无限制或非 Ark 网关清空不显示 / 未认证显示 `QG ?`）。
+- 如果 `contract` 配置使用非 Ark `model_provider`（如公司代理 `rdsec`），footer 不显示 QG（不误报）。
+
 ## 阈值配置命令
 
 ```bash

@@ -329,6 +329,15 @@ export function resolveModelContext(opts = {}) {
   if (matched) profile = matched.name;
   if (!profile && mapping?.profile) profile = String(mapping.profile);
 
+  // 非 Ark 的 provider / 网关（例如 Codex 配置了公司代理 baseUrl + JWT）：视为无配额上下文
+  if (arkRelevant && providerName && (baseUrl || apiKey) && !(providerName === "claude-code-ark")) {
+    const looksArk =
+      /volces\.com|volcengine\.com|\/api\/(plan|coding|v3)\b/i.test(baseUrl || "") ||
+      /^ark-/.test(apiKey || "") ||
+      Boolean(matched);
+    arkRelevant = looksArk;
+  }
+
   const missingApiKey = Boolean(providerName && !apiKey && !profile);
   return {
     providerName,

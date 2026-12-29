@@ -307,7 +307,13 @@ if (changed) {
                 remove_file "$CLAUDE_DIR/quotaguard-statusline.orig"
                 remove_file "$CLAUDE_DIR/hooks/qg-gate.cjs"
                 ;;
-            codex) remove_file "$CODEX_DIR/qg-check.sh" ;;
+            codex)
+                remove_file "$CODEX_DIR/qg-check.sh"
+                remove_file "$CODEX_DIR/qg-statusline.py"
+                if command -v codex >/dev/null 2>&1; then
+                    codex mcp remove qg-statusline >/dev/null 2>&1 || true
+                fi
+                ;;
             omp) remove_file "$OMP_DIR/quotaguard.ts" ;;
             *) echo "unknown target: $t" >&2 ;;
         esac
@@ -342,6 +348,16 @@ for t in ${TARGETS//,/ }; do
             ;;
         codex)
             install_file "$REPO_DIR/adapters/codex/qg-check.sh" "$CODEX_DIR/qg-check.sh"
+            install_file "$REPO_DIR/adapters/codex/qg-statusline.py" "$CODEX_DIR/qg-statusline.py"
+            if [ "${QG_SKIP_CODEX_MCP:-0}" != "1" ] && command -v codex >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+                if codex mcp add qg-statusline -- python3 -u "$CODEX_DIR/qg-statusline.py" >/dev/null 2>&1; then
+                    echo "registered Codex statusline provider (MCP): qg-statusline -> $CODEX_DIR/qg-statusline.py"
+                else
+                    echo "WARN: failed to register Codex MCP provider; run manually: codex mcp add qg-statusline -- python3 -u $CODEX_DIR/qg-statusline.py" >&2
+                fi
+            else
+                echo "NOTE: register Codex statusline provider manually: codex mcp add qg-statusline -- python3 -u $CODEX_DIR/qg-statusline.py"
+            fi
             ;;
         *)
             echo "unknown target: $t" >&2
@@ -529,7 +545,7 @@ cat <<EOF
 Next steps:
   - Pi:          run /reload in pi; the footer should show \`QG 5h X% · wk Y%\`; /qg shows details
   - Claude Code: restart the session; statusline shows the one-line quota; UserPromptSubmit hook injects soft/hard constraints
-  - Codex:       restart the session; reference the rule snippet in AGENTS.md; run \`$CODEX_DIR/qg-check.sh\` at session start / after each micro-task
+  - Codex:       restart Codex, open /statusline -> Choose a status line provider -> select "quotaguard quota" (MCP qg-statusline); run \`$CODEX_DIR/qg-check.sh\` at session start / after each micro-task
   - omp:         run /reload in omp; the footer should show \`QG 5h X% · wk Y%\`; /qg shows details
   - CLI check:   \`$CLI_DEST check\` (exit 0=ok / 2=soft / 3=hard / 1=error)
 EOF
