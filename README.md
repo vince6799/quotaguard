@@ -432,3 +432,95 @@ See `templates/AGENT_RULES.md` (`qg init-rules` injects it into the current repo
 ## License
 
 MIT
+
+
+
+## Claude Code 配置与指定配置文件位置
+
+### 配置文件位置（手动指定）
+
+- **Claude Code 自身 settings**：
+  - 全局：`${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`（可用 `CLAUDE_CONFIG_DIR` 改变整个配置目录）
+  - 项目：`.claude/settings.json`、`.claude/settings.local.json`
+  - **临时/手动指定额外配置文件**：`claude --settings /path/to/ark-settings.json`（`--settings` 支持文件路径或 JSON 字符串，会与默认 settings 合并；适合同一套机器在 Trend Micro 网关与 Ark 之间切换）
+  - 企业管理配置：`/Library/Application Support/ClaudeCode/managed-settings.json`（macOS）
+- **qg 自身配置**：默认 `~/.config/quotaguard/config.json`；用 env `QG_CONFIG=/path/to/config.json` 指定任意路径（可在 Claude Code settings 的 `env` 中设置，statusline/hook 会继承）
+- **自定义 qg 二进制**：env `QG_BIN=/path/to/qg`
+- **statusLine 路径**：`settings.json` 中 `statusLine.command` 指向 `~/.claude/statusline.sh`（或 `quotaguard-statusline.sh` 包装脚本）
+
+### Claude Code 使用 Ark（Agent Plan）示例
+
+新建独立文件 `~/.claude/ark-settings.json`，启动时用 `claude --settings ~/.claude/ark-settings.json`：
+
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://ark.cn-beijing.volces.com/api/plan",
+    "ANTHROPIC_AUTH_TOKEN": "ark-你的AgentPlan专属Key",
+    "ANTHROPIC_MODEL": "deepseek-v4.1-flash-economy",
+    "ANTHROPIC_SMALL_FAST_MODEL": "deepseek-v4.1-flash-economy"
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "'"$HOME"'/.claude/statusline.sh"
+  }
+}
+```
+
+- 更简单：在现有 `~/.claude/settings.json` 里加 qg 状态栏（或运行 `./scripts/install.sh --target claude --merge-settings`，会保留原有 statusLine/claude-hud 输出并以新行追加 QG）。示例中若已有 `statusLine`，建议用 `--merge-settings` 自动生成 `~/.claude/quotaguard-statusline.sh` 包装脚本，避免覆盖 claude-hud。
+- **Claude Code 使用 Ark 时状态识别**：statusline/hook 继承 `settings.json` 的 `env`（`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`），qg 会自动按 `ANTHROPIC_AUTH_TOKEN` 匹配 `~/.arkcli/config.yaml` 里的 profile 并查询对应订阅；非 Ark 网关（如公司代理 JWT 或普通 API）返回空快照 → 不显示状态（`qg check` exit 0、无输出），不会误报或触发 SSO。
+- 若 Ark Key 未匹配到任何 arkcli profile：`qg check` exit 1、状态栏显示 `QG ?`；在 Pi 中会自动启动 SSO，Claude Code 可在终端执行 `qg` 对应的 SSO 流程（`arkcli auth login volc-sso --no-browser` → 授权 URL → `arkcli auth login --no-browser --code <授权码>`），或用 `QG_CONFIG` 的 `models` 映射指定 profile。
+
+## 阈值配置命令
+
+```bash
+qg thresholds                                  # 查看当前生效阈值（env 优先于配置文件）
+qg thresholds --format json                    # 机器可读输出
+
+# 设置 soft / hard（窗口别名：5h | weekly/wk | monthly/mo）
+qg thresholds set 5h 70 80                     # 5h soft=70% hard=80%
+qg thresholds set wk 85 92 mo 98.5 99          # 可一次设置多个窗口
+qg thresholds set mo 0 0                       # 0/0 表示不限制/关闭该窗口展示
+qg thresholds set 5h 65 75                     # 0 表示某一级别不限制 (如 soft 0 hard 80)
+
+qg thresholds reset                            # 恢复全部默认（5h 75/85、weekly 88/95、monthly 98.5/99）
+qg thresholds reset mo                         # 仅重置某个窗口为默认
+```
+
+- 写入 `~/.config/quotaguard/config.json` 的 `thresholds`（保留 provider/cacheTtlSeconds/limits/models 等其他字段）
+- 写入时会提示当前覆盖该窗口的 `QG_*` / `AFP_*` env 变量（env 优先于配置文件）
+- `qg config` 也会展示当前生效阈值与 `limits`/模型上下文
+
+## 更新
+
+安装过 quotaguard 后，可通过以下方式更新（更新代码 + 重新安装适配器）：
+
+```bash
+# 推荐：适用于通过 GitHub 安装（curl bootstrap / git clone 到 ~/.local/share/quotaguard）
+qg update              # git pull 最新 main，并按上次安装记录重新安装适配器
+qg update --check      # 只检查有多少个新 commit
+
+# 或者直接重跑 GitHub 安装命令（会拉取最新 main 并重新安装/更新文件）
+curl -fsSL https://raw.githubusercontent.com/vince6799/quotaguard/main/scripts/install.sh | bash
+
+# 本地 git clone 安装：
+cd quotaguard && ./scripts/install.sh --update     # 拉取最新并沿用本次参数重装
+# 或 git pull && ./scripts/install.sh
+
+# npm 全局安装：
+npm install -g github:vince6799/quotaguard
+```
+
+- 安装时会把参数记录到 `~/.config/quotaguard/install.json`（targets/mode/scope/projectDir/binDir/withRules/mergeSettings），`qg update` 据此自动重新安装。
+- 适配器按 `--symlink` 安装时随仓库更新自动生效；`--copy` 模式由 `qg update`/重跑安装命令重新复制。
+- 状态栏包装脚本重复安装只更新，不会重复追加 QG 行；卸载 `./scripts/install.sh --uninstall` 会清理安装记录。
+
+## 状态栏共存说明
+
+- **Claude Code**：安装（`--merge-settings`）不会覆盖你已有的 `statusLine`。
+  若检测到已有 statusLine，会把它保存到 `quotaguard-statusline.orig` 并生成 `quotaguard-statusline.sh` 包装脚本：
+  每次显示时先输出原有状态栏内容，再把 `QG ...` 作为**新的一行追加**（无配额限制时不追加）。
+  **重复安装只是更新 wrapper，不会重复追加 QG 行**；卸载时自动恢复原有 `statusLine` 命令并清理 wrapper/orig 与 QG hook（保留其他 hook）。同时写入 `settings.json.bak`。
+- **Pi**：扩展使用独立的 `qg` 状态键（`ctx.ui.setStatus("qg", ...)`），不会改动其他扩展的状态栏项；
+  无配额限制时清除自己的状态项。
+- **Codex**：包装脚本/规则片段独立，不修改 AGENTS.md 里已有规则（`--with-rules` 仅追加带标记的片段）。

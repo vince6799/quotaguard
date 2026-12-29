@@ -357,3 +357,39 @@ test("omp 模型配置：agent 目录解析与 models.yml provider 解析", () =
   assert.equal(ctx.profile, "agent-plan-medium");
   assert.equal(ctx.unmatched, false);
 });
+
+test("Claude Code：ANTHROPIC_* 环境变量识别 Ark 与实际 Key，第三方网关视为无配额", () => {
+  const { env } = makeEnv();
+  // Ark Agent Plan（medium key）
+  const ark = resolveModelContext({
+    env: { ...env, ANTHROPIC_BASE_URL: "https://ark.cn-beijing.volces.com/api/plan", ANTHROPIC_AUTH_TOKEN: "ark-medium-key", ANTHROPIC_MODEL: "deepseek-v4.1-flash-economy" },
+  });
+  assert.equal(ark.providerName, "claude-code-ark");
+  assert.equal(ark.modelId, "deepseek-v4.1-flash-economy");
+  assert.equal(ark.profile, "agent-plan-medium");
+  assert.equal(ark.arkRelevant, true);
+  assert.equal(ark.unmatched, false);
+
+  // 非 Ark 网关（公司代理 JWT）→ 无配额相关，不应报错
+  const nonArk = resolveModelContext({
+    env: { ...env, ANTHROPIC_BASE_URL: "https://api.rdsec.trendmicro.com/prod/aiendpoint/", ANTHROPIC_AUTH_TOKEN: "eyJhbGciOi.payload.sig", ANTHROPIC_MODEL: "claude-opus-5-5" },
+  });
+  assert.equal(nonArk.providerName, "claude-code");
+  assert.equal(nonArk.arkRelevant, false);
+  assert.equal(nonArk.unmatched, false);
+});
+
+test("cli: Claude Code 非 Ark 网关 → 不展示（exit 0 无输出）", async () => {
+  const io = capture();
+  const code = await main(["check", "--format", "line"], {
+    ...io,
+    env: {
+      ANTHROPIC_BASE_URL: "https://api.rdsec.trendmicro.com/prod/aiendpoint/",
+      ANTHROPIC_AUTH_TOKEN: "not-ark-jwt",
+      ANTHROPIC_MODEL: "claude-opus-5-5",
+      HOME: "/nonexistent-home-for-qg-test",
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(io.text().stdout, "");
+});

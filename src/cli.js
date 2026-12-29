@@ -149,6 +149,17 @@ export async function main(argv, io = {}) {
       model: typeof flags.model === "string" ? flags.model : undefined,
     });
 
+    // 非 Ark / 无配额 Provider（例如 Claude Code 走公司网关或普通 API）：
+    // 返回空快照 → 不展示任何状态（qg check exit 0 无输出），不触发 SSO/报错。
+    if (provider.id === "volcengine-agent-plan" && ctx.providerName && ctx.arkRelevant === false) {
+      return {
+        provider: provider.id,
+        tier: "",
+        periods: { fiveHour: null, weekly: null, monthly: null },
+        fetchedAt: Date.now(),
+      };
+    }
+
     // 实际模型 Provider 的 API Key 匹配不到任何 arkcli profile，且配置未显式指定 profile：
     // 不能拿默认 profile（可能是另一个订阅）的额度来展示当前模型的配额。
     if (

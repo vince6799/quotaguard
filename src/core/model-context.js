@@ -290,13 +290,35 @@ export function findModelMapping(mapping, providerName, modelId) {
 export function resolveModelContext(opts = {}) {
   const env = opts.env ?? process.env;
   const cfg = opts.config ?? {};
-  const providerName = opts.modelProvider || env.QG_MODEL_PROVIDER || env.PI_PROVIDER || null;
-  const modelId = opts.model || env.QG_MODEL || env.PI_MODEL || null;
+
+  let providerName = opts.modelProvider || env.QG_MODEL_PROVIDER || env.PI_PROVIDER || null;
+  let modelId = opts.model || env.QG_MODEL || env.PI_MODEL || null;
+  let apiKey = env.QG_MODEL_API_KEY || "";
+  let baseUrl = env.QG_MODEL_BASE_URL || "";
+  let arkRelevant = true;
+
+  // Claude Code（通过 settings.json env 指定 Ark / 第三方 Anthropic 兼容网关）
+  if (!providerName && !apiKey && !env.PI_PROVIDER) {
+    const cBase = env.ANTHROPIC_BASE_URL || "";
+    const cKey = env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || "";
+    const cModel = env.ANTHROPIC_MODEL || "";
+    if (cBase || cKey || cModel) {
+      const isArk = /volces\.com|volcengine\.com|\/api\/(plan|coding|v3)\b/i.test(cBase) || /^ark-/.test(cKey);
+      arkRelevant = isArk;
+      providerName = isArk ? "claude-code-ark" : "claude-code";
+      modelId = modelId || cModel || null;
+      apiKey = cKey;
+      baseUrl = cBase;
+    }
+  }
+
   const mapping = findModelMapping(cfg.models, providerName, modelId);
 
-  const piProvider = loadPiProvider(providerName, env) ?? loadOmpProvider(providerName, env);
-  const apiKey = env.QG_MODEL_API_KEY || piProvider?.apiKey || "";
-  const baseUrl = env.QG_MODEL_BASE_URL || piProvider?.baseUrl || "";
+  if (!apiKey) {
+    const piProvider = loadPiProvider(providerName, env) ?? loadOmpProvider(providerName, env);
+    apiKey = piProvider?.apiKey || "";
+    baseUrl = baseUrl || piProvider?.baseUrl || "";
+  }
 
   let profile = null;
   const matched = matchProfileByApiKey(apiKey, env);
@@ -312,10 +334,11 @@ export function resolveModelContext(opts = {}) {
     mapping,
     profile,
     matchedProfile: matched ? { name: matched.name, planTier: matched.planTier, type: matched.type } : null,
-    // 有 providerName 但既没解析到 profile（也没有通过配置映射指定 profile/allowDefault）时均视为未匹配，
-    // 避免悄悄回退到 arkcli 默认 profile，把另一个订阅的额度当成当前模型的额度展示。
-    unmatched: Boolean(providerName && !profile),
+    // 有 providerName 且属于 Ark 配额上下文，但既没解析到 profile（也没有通过配置映射指定
+    // profile/allowDefault）时均视为未匹配，避免悄悄回退到 arkcli 默认 profile。
+    unmatched: Boolean(arkRelevant && providerName && !profile),
     missingApiKey,
-    unmatchedReason: !providerName || profile ? null : missingApiKey ? "no-key" : "no-profile",
+    unmatchedReason: !arkRelevant || !providerName || profile ? null : missingApiKey ? "no-key" : "no-profile",
+    arkRelevant,
   };
 }

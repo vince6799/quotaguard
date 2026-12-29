@@ -265,3 +265,9 @@ quotaguard/
 - **SSO 交互**：链接提示包含当前 provider/model；`QG_AUTO_SSO=0` 手动 copy、`=1` 自动打开浏览器（失败回退手动 copy）、`=auto`（默认/未设置）认证时弹出两个选项（1 自动/2 手动），无选择器或被取消时回退输入 `1`/`2`；新增 `/qg-sso` 重新登录命令；SSO 失败/未粘贴授权码后下次刷新可重新触发；Pi/omp 均通过 `env KEY=VALUE` 包装（`pi.exec` 不支持 `env` 选项）。
 - **输出语言/文档/Pages**：所有 CLI/脚本/适配器/模板输出改为英文；README 提供英文（`README.md`）与简体中文（`README.zh-CN.md`）；GitHub Pages 中英文（`docs/index.html`、`docs/zh-CN/index.html`，`peaceiris/actions-gh-pages` 发布到 `gh-pages` 分支，需在仓库 Settings → Pages 选择 `gh-pages` / root）。
 - 测试：`npm test` 93/93 通过（新增 omp 安装/模型解析、credential-detect、SSO 模式相关用例）。
+
+### 补充变更（Claude Code Ark 状态与配置位置）
+
+- `src/core/model-context.js` 支持 Claude Code 的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`：Ark 地址或 `ark-` Key → 匹配 arkcli profile 查询；非 Ark 网关（公司代理 JWT / 普通 API）→ `arkRelevant=false`，CLI 返回空快照（exit 0 无输出、不显示、不触发 SSO/报错）。
+- 文档补充 Claude Code 配置文件位置（`CLAUDE_CONFIG_DIR`、项目 `.claude/settings.json`、`--settings <file>`、managed settings）与 qg 配置覆盖（`QG_CONFIG` / `QG_BIN`）以及 Ark `settings` 示例。
+- 测试新增 Claude env 识别、非 Ark 网关隐藏用例（`test/model-context.test.js` 10/10）。
