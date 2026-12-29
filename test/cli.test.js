@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import { main } from "../src/cli.js";
 import { parseUsageJson } from "../src/providers/volcengine.js";
 
+const NO_CFG = path.join(os.tmpdir(), "qg-test-no-such-config.json");
 const readFixture = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const snap = (name) => parseUsageJson(readFixture(name), 1_700_000_000_000);
 
@@ -40,7 +41,7 @@ test("qg check 按级别返回退出码并输出单行", async () => {
     const io = capture();
     const code = await main(["check", "--format", "line"], {
       ...io,
-      env: {},
+      env: { QG_CONFIG: NO_CFG },
       query: async () => snap(file),
     });
     assert.equal(code, expected, file);
@@ -50,7 +51,7 @@ test("qg check 按级别返回退出码并输出单行", async () => {
 
 test("qg check --format json 输出 snapshot + policy", async () => {
   const io = capture();
-  const code = await main(["check", "--format", "json"], { ...io, env: {}, query: async () => snap("ok.json") });
+  const code = await main(["check", "--format", "json"], { ...io, env: { QG_CONFIG: NO_CFG }, query: async () => snap("ok.json") });
   assert.equal(code, 0);
   const doc = JSON.parse(io.text().stdout);
   assert.equal(doc.policy.level, "ok");
@@ -61,7 +62,7 @@ test("qg check 查询失败 → exit 1，stderr 有错误", async () => {
   const io = capture();
   const code = await main(["check"], {
     ...io,
-    env: {},
+    env: { QG_CONFIG: NO_CFG },
     query: async () => {
       throw new Error("arkcli not logged in");
     },
@@ -74,7 +75,7 @@ test("qg status 查询失败降级为 QG ? 且 exit 0", async () => {
   const io = capture();
   const code = await main(["status"], {
     ...io,
-    env: {},
+    env: { QG_CONFIG: NO_CFG },
     query: async () => {
       throw new Error("fail");
     },
@@ -85,7 +86,7 @@ test("qg status 查询失败降级为 QG ? 且 exit 0", async () => {
 
 test("qg status 默认输出明细", async () => {
   const io = capture();
-  const code = await main(["status"], { ...io, env: {}, query: async () => snap("soft.json") });
+  const code = await main(["status"], { ...io, env: { QG_CONFIG: NO_CFG }, query: async () => snap("soft.json") });
   assert.equal(code, 0);
   assert.match(io.text().stdout, /level soft/);
   assert.match(io.text().stdout, /weekly: 90\.00%/);
@@ -95,7 +96,7 @@ test("qg check/status 无配额限制时不输出且 exit 0", async () => {
   const io = capture();
   const code = await main(["check", "--format", "line"], {
     ...io,
-    env: {},
+    env: { QG_CONFIG: NO_CFG },
     query: async () => parseUsageJson(readFixture("no-quota.json")),
   });
   assert.equal(code, 0);
@@ -103,7 +104,7 @@ test("qg check/status 无配额限制时不输出且 exit 0", async () => {
   assert.equal(io.text().stderr, "");
 
   const io2 = capture();
-  const code2 = await main(["status"], { ...io2, env: {}, query: async () => parseUsageJson(readFixture("no-quota.json")) });
+  const code2 = await main(["status"], { ...io2, env: { QG_CONFIG: NO_CFG }, query: async () => parseUsageJson(readFixture("no-quota.json")) });
   assert.equal(code2, 0);
   assert.equal(io2.text().stdout, "");
 });
@@ -151,7 +152,7 @@ test("qg handover --stdout 生成记录（含快照与 git 信息）", async () 
   const code = await main(["handover", "--stdout", "--next", "T1.1 定义类型"], {
     ...io,
     cwd: process.cwd(),
-    env: {},
+    env: { QG_CONFIG: NO_CFG },
     query: async () => snap("soft.json"),
   });
   assert.equal(code, 0);
@@ -168,7 +169,7 @@ test("qg handover 写入文件并保留最近 3 条记录", async () => {
     const code = await main(["handover", "--next", `task-${i}`], {
       ...io,
       cwd: dir,
-      env: {},
+      env: { QG_CONFIG: NO_CFG },
       query: async () => snap("ok.json"),
     });
     assert.equal(code, 0);
